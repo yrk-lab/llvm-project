@@ -20,19 +20,27 @@ APE=$ROOT/sys/src/ape/lib/ap
 SYSH=$ROOT/sys/src/libc/9syscall/sys.h
 O=obj/$objtype
 
-CFLAGS=--target=$TARGET -O2 -fno-builtin -fno-strict-aliasing -fms-extensions \
-	-nostdlibinc -isystem $objtype/include -isystem include -w
+# quoted: mk would read name=attr=value
+CFLAGS='--target='$TARGET -O2 -fno-builtin -fno-strict-aliasing -fms-extensions \
+	-nostdlibinc -isystem $objtype/include -isystem include \
+	-w -Wno-implicit-int -Wno-error=incompatible-pointer-types
 
 # Every .c of gen, math, plan9, posix and stdio, as in APE's
 # mkfiles, but for: plan9/callmain.c, which $objtype/ replaces;
 # plan9/profile.c and acid.c (6c's profiler and debugger support);
 # plan9/_fcall.c and stdio's rename.c, tmpfile.c and rdline.c,
 # which APE leaves out too; and those port/ replaces: malloc (16-byte
-# alignment), execl* and vfprintf/vfscanf (System V varargs).
-SKIP='^(plan9/(callmain|profile|acid|_fcall|malloc|execl|execle|execlp)|stdio/(rename|tmpfile|rdline|vfprintf|vfscanf))$'
-CFILES=`{cd $APE && ls gen/*.c math/*.c plan9/*.c posix/*.c stdio/*.c | sed 's/\.c$//' | awk '!/'$SKIP'/'}
+# alignment), execl* and vfprintf/vfscanf (System V varargs), getpid
+# (includes /sys/include/tos.h), _errno (more of 9front's file
+# servers' messages mapped to errno) and the files whose definitions
+# differ from their declarations in const, which only kencc allows.
+SKIP='^(plan9/(_errno|callmain|profile|acid|_fcall|malloc|execl|execle|execlp|9write|signal|sigsuspend|getpid)|gen/(putenv|strtoll|strtoull)|posix/(mkfifo|nanosleep|sigset)|stdio/(rename|tmpfile|rdline|vfprintf|vfscanf))$'
+CFILES=`{cd $APE && ls gen/*.c math/*.c plan9/*.c posix/*.c stdio/*.c | sed 's/\.c$//' | awk -v 're='$SKIP '$0 !~ re'}
 # ours, in port/: what clang-built code needs beyond APE
-PORT=emutls locale clock stdlib malloc asprintf execl vfprintf vfscanf pthread
+PORT=emutls locale clock stdlib malloc asprintf execl vfprintf vfscanf pthread\
+	mman statvfs dlfcn poll pio\
+	putenv strtoll strtoull 9write signal sigsuspend getpid\
+	mkfifo nanosleep sigset _errno
 
 OFILES=\
 	${CFILES:%=$O/%.o}\
@@ -46,53 +54,58 @@ LIB=$O/libap.a
 
 all:V:	$LIB
 
+# every object depends on every header, as APE's own mkfiles have it
+HFILES=`{ls include/*.h include/*/*.h $objtype/include/*.h}
+$OFILES:	$HFILES
+
 $LIB:	$OFILES
 	rm -f $target
 	$AR rcs $target $OFILES
 
+# recipes name their source: $prereq holds the headers too
 $O/gen/%.o:	$APE/gen/%.c
 	mkdir -p $O/gen
-	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $prereq
+	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $APE/gen/$stem.c
 
 $O/math/%.o:	$APE/math/%.c
 	mkdir -p $O/math
-	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $prereq
+	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $APE/math/$stem.c
 
 $O/plan9/%.o:	$APE/plan9/%.c
 	mkdir -p $O/plan9
-	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -c -o $target $prereq
+	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -c -o $target $APE/plan9/$stem.c
 
 $O/posix/%.o:	$APE/posix/%.c
 	mkdir -p $O/posix
-	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $prereq
+	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $APE/posix/$stem.c
 
 $O/stdio/%.o:	$APE/stdio/%.c
 	mkdir -p $O/stdio
-	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $prereq
+	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $APE/stdio/$stem.c
 
 $O/port/%.o:	port/%.c
 	mkdir -p $O/port
-	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -I$APE/stdio -c -o $target $prereq
+	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -I$APE/plan9 -I$APE/stdio -c -o $target port/$stem.c
 
 $O/apemach/%.o:	$APE/$objtype/%.c
 	mkdir -p $O/apemach
-	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -I$APE/$objtype -c -o $target $prereq
+	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -I$APE/$objtype -c -o $target $APE/$objtype/$stem.c
 
 # ours include "../plan9/lib.h" like APE's own: find it in $APE
 $O/mach/%.o:	$objtype/%.c
 	mkdir -p $O/mach
-	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -I$APE/$objtype -c -o $target $prereq
+	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -I$APE/$objtype -c -o $target $objtype/$stem.c
 
 $O/mach/%.o:	$objtype/%.s
 	mkdir -p $O/mach
-	$CC --target=$TARGET -c -o $target $prereq
+	$CC --target=$TARGET -c -o $target $objtype/$stem.s
 
 $O/sys.s:	$SYSH $objtype/mksys.awk
 	mkdir -p $O
 	awk -f $objtype/mksys.awk $SYSH >$target
 
 $O/sys.o:	$O/sys.s
-	$CC --target=$TARGET -c -o $target $prereq
+	$CC --target=$TARGET -c -o $target $O/sys.s
 
 install:V:	$LIB
 	mkdir -p $ROOT/sys/include/clang/ape $ROOT/$objtype/include/clang/ape $ROOT/$objtype/lib/clang

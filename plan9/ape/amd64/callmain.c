@@ -28,7 +28,7 @@ enum{
 void
 _callmain(int argc, char **argv)
 {
-	int errno;
+	int err0;	/* errno: errno.h makes the name a macro */
 	char err[ERRMAX];
 	void *privates[NPRIVATES];
 	Initfn *f;
@@ -37,7 +37,8 @@ _callmain(int argc, char **argv)
 	err[0] = '\0';
 	_privates = privates;
 	_nprivates = NPRIVATES;
-	_errnoloc = &errno;
+	err0 = 0;
+	_errnoloc = &err0;
 	_plan9err = &err[0];
 	_envsetup();
 	for(f = __init_array_start; f < __init_array_end; f++)
