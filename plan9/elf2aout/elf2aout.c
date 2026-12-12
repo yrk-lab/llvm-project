@@ -17,6 +17,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <sys/stat.h>
 
 typedef unsigned char uchar;
 typedef unsigned long long u64;
@@ -346,5 +348,7 @@ main(int argc, char **argv)
 	putbe(f, syms, 4);
 	if(ferror(f) || fclose(f) != 0)
 		fatal("write error on %s", argv[2]);
+	if(chmod(argv[2], 0775) != 0)
+		fatal("cannot make %s executable", argv[2]);
 	return 0;
 }
