@@ -38,6 +38,25 @@ static struct {
 
 void	(*_sighdlr[MAXSIG+1])(int, char*, Ureg*); /* 0 initialized: SIG_DFL */
 
+/*
+ * sigaction's SA_SIGINFO and SA_RESETHAND, for clang-built
+ * programs: the three-argument handler is called through
+ * siginfohandler with a siginfo_t made up here (a note has no
+ * sender, so si_pid is 0).
+ */
+static void	(*sigact[MAXSIG+1])(int, siginfo_t*, void*);
+static int	sigflags[MAXSIG+1];
+
+static void
+siginfohandler(int sig, char *msg, Ureg *u)
+{
+	siginfo_t si;
+
+	memset(&si, 0, sizeof si);
+	si.si_signo = sig;
+	sigact[sig](sig, &si, u);
+}
+
 void
 (*signal(int sig, void (*func)(int, char*, Ureg*)))(int, char*, Ureg*)
 {
@@ -51,6 +70,7 @@ void
 	if(sig == SIGKILL)
 		return oldf;	/* can't catch or ignore SIGKILL */
 	_sighdlr[sig] = func;
+	sigflags[sig] = 0;
 	return oldf;
 }
 
@@ -77,12 +97,20 @@ sigaction(int sig, const struct sigaction *act, struct sigaction *oact)
 		return -1;
 	}
 	if(oact){
-		oact->sa_handler = _sighdlr[sig];
+		if(sigflags[sig] & SA_SIGINFO)
+			oact->sa_sigaction = sigact[sig];
+		else
+			oact->sa_handler = (void(*)())_sighdlr[sig];
 		oact->sa_mask = _psigblocked;
-		oact->sa_flags = 0;
+		oact->sa_flags = sigflags[sig];
 	}
 	if(act){
-		_sighdlr[sig] = act->sa_handler;
+		sigflags[sig] = act->sa_flags;
+		if(act->sa_flags & SA_SIGINFO){
+			sigact[sig] = act->sa_sigaction;
+			_sighdlr[sig] = siginfohandler;
+		}else
+			_sighdlr[sig] = (void(*)(int, char*, Ureg*))act->sa_handler;
 	}
 	return 0;
 }
@@ -104,6 +132,10 @@ _notehandler(void *v, char *msg)
 			if(f == SIG_DFL || f == SIG_ERR)
 				break;
 			if(f != SIG_IGN) {
+				if(sigflags[sigtab[i].num] & SA_RESETHAND){
+					_sighdlr[sigtab[i].num] = SIG_DFL;
+					sigflags[sigtab[i].num] = 0;
+				}
 				_notetramp(sigtab[i].num, f, u);
 				/* notetramp is machine-dependent; doesn't return to here */
 			}

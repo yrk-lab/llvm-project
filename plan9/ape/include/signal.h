@@ -11,9 +11,18 @@ typedef int sig_atomic_t;
  *      void handler(int sig, char *, struct Ureg *)
  * where the char * is the Plan 9 message and Ureg is defined in <ureg.h>
  */
-#define SIG_DFL ((void (*)())0)
-#define SIG_ERR ((void (*)())-1)
-#define SIG_IGN ((void (*)())1)
+/*
+ * In C++ an empty parameter list means none, so there handlers have
+ * POSIX's type; they are called the same way.
+ */
+#ifdef __cplusplus
+#define __SIGARGS	int
+#else
+#define __SIGARGS
+#endif
+#define SIG_DFL ((void (*)(__SIGARGS))0)
+#define SIG_ERR ((void (*)(__SIGARGS))-1)
+#define SIG_IGN ((void (*)(__SIGARGS))1)
 
 #define	SIGHUP	1	/* hangup */
 #define	SIGINT	2	/* interrupt */
@@ -39,16 +48,21 @@ typedef int sig_atomic_t;
 #define SIGTTOU	20	/* write to ctl tty by member of background */
 #define SIGVTALRM 21 /* virtual alarm clock */
 #define SIGPROF 22  /* profiling alarm clock */
+/* named for POSIX programs; no note maps to them */
+#define SIGTRAP	23
+#define SIGSYS	24
+#define SIGXCPU	25
+#define SIGXFSZ	26
 
 #ifdef _BSD_EXTENSION
-#define NSIG 23
+#define NSIG 27
 #endif
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-extern void (*signal(int, void (*)()))();
+extern void (*signal(int, void (*)(__SIGARGS)))(__SIGARGS);
 extern int raise(int);
 
 #ifdef __cplusplus
@@ -58,13 +72,32 @@ extern int raise(int);
 #ifdef _POSIX_SOURCE
 
 typedef long sigset_t;
+
+typedef struct {
+	int	si_signo;
+	int	si_code;
+	int	si_errno;
+	int	si_pid;
+	int	si_uid;
+	void	*si_addr;
+	int	si_status;
+} siginfo_t;
+
 struct sigaction {
-	void		(*sa_handler)();
+	union {
+		void	(*sa_handler)(__SIGARGS);
+		void	(*sa_sigaction)(int, siginfo_t *, void *);
+	};
 	sigset_t	sa_mask;
 	int		sa_flags;
 };
-/* values for sa_flags */
+/* values for sa_flags; SA_SIGINFO and SA_RESETHAND are honoured */
 #define SA_NOCLDSTOP	1
+#define SA_SIGINFO	2
+#define SA_RESETHAND	4
+#define SA_NODEFER	8
+#define SA_ONSTACK	16
+#define SA_RESTART	32
 
 /* first argument to sigprocmask */
 #define SIG_BLOCK	1
@@ -84,7 +117,7 @@ extern int sigaddset(sigset_t *, int);
 extern int sigdelset(sigset_t *, int);
 extern int sigismember(const sigset_t *, int);
 extern int sigaction(int, const struct sigaction *, struct sigaction *);
-extern int sigprocmask(int, sigset_t *, sigset_t *);
+extern int sigprocmask(int, const sigset_t *, sigset_t *);
 extern int sigpending(sigset_t *);
 extern int sigsuspend(const sigset_t *);
 

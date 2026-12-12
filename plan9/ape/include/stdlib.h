@@ -35,6 +35,7 @@ extern _Noreturn void abort(void);
 extern int atexit(void (*func)(void));
 extern _Noreturn void exit(int);
 extern char *getenv(const char *);
+extern char *realpath(const char *, char *);	/* port/posix.c */
 extern int putenv(char *);
 extern int system(const char *);
 extern void *bsearch(const void *, const void *, size_t, size_t, int (*)(const void *, const void *));

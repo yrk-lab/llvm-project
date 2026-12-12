@@ -22,6 +22,8 @@ struct	stat {
 	time_t	st_atime;
 	time_t	st_mtime;
 	time_t	st_ctime;
+	long	st_blksize;	/* port/dirtostat.c: the i/o unit */
+	long long	st_blocks;	/* 512-byte blocks */
 };
 
 #define	S__MASK		     0170000
@@ -33,6 +35,7 @@ struct	stat {
 #define S_ISCHR(m)	(((m)&S__MASK) == 0020000)
 #define S_ISBLK(m)	(((m)&S__MASK) == 0060000)
 #define S_ISFIFO(m)	(((m)&S__MASK) == 0010000)
+#define S_ISSOCK(m)	0	/* Plan 9 has no sockets in the name space */
 
 #define	S_ISUID	04000		/* set user id on execution */
 #define	S_ISGID	02000		/* set group id on execution */
@@ -70,13 +73,12 @@ extern int mkfifo(const char *, mode_t);
 extern int stat(const char *, struct stat *);
 extern int fstat(int, struct stat *);
 extern int chmod(const char *, mode_t);
+extern int fchmod(int, mode_t);
 
-#ifdef _BSD_EXTENSION
-#pragma lib "/$M/lib/ape/libbsd.a"
-extern int	lstat(char *, struct stat *);
-extern int	symlink(char *, char *);
-extern int	readlink(char *, char*, int);
-#endif
+/* POSIX's names for what Plan 9 has not: port/posix.c */
+extern int	lstat(const char *, struct stat *);
+extern int	symlink(const char *, const char *);
+extern ssize_t	readlink(const char *, char *, size_t);
 
 #ifdef __cplusplus
 }

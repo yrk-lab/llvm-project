@@ -18,7 +18,7 @@ extern char *strncat(char *, const char *, size_t);
 extern int memcmp(const void *, const void *, size_t);
 extern int strcmp(const char *, const char *);
 extern int strcoll(const char *, const char *);
-extern char *strdup(char*);
+extern char *strdup(const char *);
 extern char *strndup(char*, size_t);
 extern int strncmp(const char *, const char *, size_t);
 extern size_t strxfrm(char *, const char *, size_t);
@@ -32,6 +32,7 @@ extern char *strstr(const char *, const char *);
 extern char *strtok(char *, const char *);
 extern void *memset(void *, int, size_t);
 extern char *strerror(int);
+extern char *strsignal(int);	/* port/posix.c */
 extern size_t strlen(const char *);
 extern size_t strnlen(const char *, size_t);
 

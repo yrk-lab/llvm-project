@@ -22,6 +22,9 @@ extern "C" {
 
 extern struct passwd *getpwuid(uid_t);
 extern struct passwd *getpwnam(const char *);
+/* port/posix.c */
+extern int getpwnam_r(const char *, struct passwd *, char *, size_t, struct passwd **);
+extern int getpwuid_r(uid_t, struct passwd *, char *, size_t, struct passwd **);
 
 #ifdef __cplusplus
 }

@@ -21,11 +21,13 @@ struct statvfs {
 	fsfilcnt_t	f_favail;
 	unsigned long	f_fsid;
 	unsigned long	f_flag;
+	unsigned long	f_flags;	/* BSD's name, with MNT_LOCAL */
 	unsigned long	f_namemax;
 };
 
 #define ST_RDONLY	1
 #define ST_NOSUID	2
+#define MNT_LOCAL	0x1000	/* always set: LLVM may map the files */
 
 #ifdef __cplusplus
 extern "C" {

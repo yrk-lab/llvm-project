@@ -108,6 +108,7 @@ static struct errmap {
 	 * their own way; POSIX programs test for ENOENT and EEXIST.
 	 */
 	{ENOENT,	"file not found"},
+	{ENOENT,	"such file or directory"},	/* "No such ..." */
 	{ENOENT,	"not found"},
 	{EEXIST,	"already exists"},
 	{EEXIST,	"file exists"},

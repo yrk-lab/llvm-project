@@ -5,6 +5,9 @@
 #endif
 #pragma lib "/$M/lib/ape/libap.a"
 
+/* POSIX has unistd.h define off_t, pid_t and the rest */
+#include <sys/types.h>
+
 #define _POSIX_VERSION	199309L
 #define _POSIX_ASYNC_IO -1
 #define _POSIX_CHOWN_RESTRICTED 1
@@ -65,6 +68,13 @@ typedef __PTRDIFF_TYPE__ ssize_t;
 #define	_SC_SAVED_IDS		9	/* saved suid/sgid per process */
 #define	_SC_VERSION		10	/* this version */
 #define _SC_LOGIN_NAME_MAX	11	/* max length of a login name */
+/* port/sysconf.c */
+#define _SC_PAGESIZE		12
+#define _SC_PAGE_SIZE		_SC_PAGESIZE
+#define _SC_GETPW_R_SIZE_MAX	13
+#define _SC_GETGR_R_SIZE_MAX	14
+#define _SC_NPROCESSORS_CONF	15
+#define _SC_NPROCESSORS_ONLN	16
 
 /* pathconf argument */
 #define _PC_LINK_MAX		1
@@ -88,11 +98,11 @@ extern "C" {
 
 /* process primitives */
 extern int execl(const char *, const char *, ...);
-extern int execv(const char *, const char **);
+extern int execv(const char *, char *const []);
 extern int execle(const char *, const char *, ...);
-extern int execve(const char *, const char **, const char **);
+extern int execve(const char *, char *const [], char *const []);
 extern int execlp(const char *, const char *, ...);
-extern int execvp(const char *, const char **);
+extern int execvp(const char *, char *const []);
 extern _Noreturn void _exit(int);
 extern unsigned int alarm(unsigned int);
 extern int pause(void);
@@ -146,6 +156,12 @@ extern ssize_t read(int, void *, size_t);
 extern ssize_t write(int, const void *, size_t);
 #ifdef __TYPES_H
 extern int ftruncate(int, off_t);
+/* port/posix.c */
+extern int fchown(int, uid_t, gid_t);
+extern int usleep(unsigned int);
+extern pid_t getsid(pid_t);
+extern int getpagesize(void);
+extern int getentropy(void *, size_t);
 extern off_t lseek(int, off_t, int);
 extern ssize_t pread(int, void *, size_t, off_t);
 extern ssize_t pwrite(int, const void *, size_t, off_t);

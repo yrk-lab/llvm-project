@@ -11,6 +11,7 @@ fill(struct stat *s, struct statvfs *v)
 	v->f_frsize = 8192;
 	v->f_fsid = s->st_dev;
 	v->f_namemax = 255;
+	v->f_flags = MNT_LOCAL;
 	return 0;
 }
 
