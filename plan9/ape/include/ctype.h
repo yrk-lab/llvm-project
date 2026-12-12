@@ -21,6 +21,12 @@ extern int isxdigit(int);
 extern int tolower(int);
 extern int toupper(int);
 
+#ifdef _POSIX_SOURCE
+typedef struct __locale *locale_t;
+extern int tolower_l(int, locale_t);
+extern int toupper_l(int, locale_t);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

@@ -17,7 +17,7 @@ extern "C" {
 
 #ifndef _SIZE_T
 #define _SIZE_T
-typedef unsigned long size_t;
+typedef __SIZE_TYPE__ size_t;
 #endif
 
 /* ifndefs because X11 stuff (ugh) */

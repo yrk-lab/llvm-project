@@ -1,0 +1,105 @@
+MKSHELL=rc
+# APE, 9front's POSIX library, built by clang from 9front's own
+# sources (/sys/src/ape/lib/ap), with the machine-dependent part
+# rewritten for the System V calling convention in $objtype/.
+# Works with 9front's mk and with plan9port's mk on Linux:
+#
+#	mk [ROOT=/path/to/9front/root] [objtype=amd64]
+#	mk install	# headers, libap.a and the linker script into ROOT
+#
+# ROOT is the 9front tree the sources come from and the library
+# goes into (/ on Plan 9).  CC must be a clang that knows the
+# plan9 target (this tree's build), AR an llvm-ar.
+
+ROOT=/
+objtype=amd64
+<mkfile.$objtype
+CC=clang
+AR=llvm-ar
+APE=$ROOT/sys/src/ape/lib/ap
+SYSH=$ROOT/sys/src/libc/9syscall/sys.h
+O=obj/$objtype
+
+CFLAGS=--target=$TARGET -O2 -fno-builtin -fno-strict-aliasing -fms-extensions \
+	-nostdlibinc -isystem $objtype/include -isystem include -w
+
+# Every .c of gen, math, plan9, posix and stdio, as in APE's
+# mkfiles, but for: plan9/callmain.c, which $objtype/ replaces;
+# plan9/profile.c and acid.c (6c's profiler and debugger support);
+# plan9/_fcall.c and stdio's rename.c, tmpfile.c and rdline.c,
+# which APE leaves out too; and those port/ replaces: malloc (16-byte
+# alignment), execl* and vfprintf/vfscanf (System V varargs).
+SKIP='^(plan9/(callmain|profile|acid|_fcall|malloc|execl|execle|execlp)|stdio/(rename|tmpfile|rdline|vfprintf|vfscanf))$'
+CFILES=`{cd $APE && ls gen/*.c math/*.c plan9/*.c posix/*.c stdio/*.c | sed 's/\.c$//' | awk '!/'$SKIP'/'}
+# ours, in port/: what clang-built code needs beyond APE
+PORT=emutls locale clock stdlib malloc asprintf execl vfprintf vfscanf pthread
+
+OFILES=\
+	${CFILES:%=$O/%.o}\
+	${PORT:%=$O/port/%.o}\
+	${MACHAPE:%=$O/apemach/%.o}\
+	${MACHC:%=$O/mach/%.o}\
+	${MACHS:%=$O/mach/%.o}\
+	$O/sys.o\
+
+LIB=$O/libap.a
+
+all:V:	$LIB
+
+$LIB:	$OFILES
+	rm -f $target
+	$AR rcs $target $OFILES
+
+$O/gen/%.o:	$APE/gen/%.c
+	mkdir -p $O/gen
+	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $prereq
+
+$O/math/%.o:	$APE/math/%.c
+	mkdir -p $O/math
+	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $prereq
+
+$O/plan9/%.o:	$APE/plan9/%.c
+	mkdir -p $O/plan9
+	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -c -o $target $prereq
+
+$O/posix/%.o:	$APE/posix/%.c
+	mkdir -p $O/posix
+	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $prereq
+
+$O/stdio/%.o:	$APE/stdio/%.c
+	mkdir -p $O/stdio
+	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $prereq
+
+$O/port/%.o:	port/%.c
+	mkdir -p $O/port
+	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -I$APE/stdio -c -o $target $prereq
+
+$O/apemach/%.o:	$APE/$objtype/%.c
+	mkdir -p $O/apemach
+	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -I$APE/$objtype -c -o $target $prereq
+
+# ours include "../plan9/lib.h" like APE's own: find it in $APE
+$O/mach/%.o:	$objtype/%.c
+	mkdir -p $O/mach
+	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -I$APE/$objtype -c -o $target $prereq
+
+$O/mach/%.o:	$objtype/%.s
+	mkdir -p $O/mach
+	$CC --target=$TARGET -c -o $target $prereq
+
+$O/sys.s:	$SYSH $objtype/mksys.awk
+	mkdir -p $O
+	awk -f $objtype/mksys.awk $SYSH >$target
+
+$O/sys.o:	$O/sys.s
+	$CC --target=$TARGET -c -o $target $prereq
+
+install:V:	$LIB
+	mkdir -p $ROOT/sys/include/clang/ape $ROOT/$objtype/include/clang/ape $ROOT/$objtype/lib/clang
+	cp -r include/* $ROOT/sys/include/clang/ape/
+	cp -r $objtype/include/* $ROOT/$objtype/include/clang/ape/
+	cp $LIB $ROOT/$objtype/lib/clang/libap.a
+	cp ../lib/$objtype.ld $ROOT/$objtype/lib/clang/plan9.ld
+
+clean:V:
+	rm -rf obj

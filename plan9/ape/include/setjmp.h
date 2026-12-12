@@ -2,9 +2,10 @@
 #define __SETJMP_H
 #pragma lib "/$M/lib/ape/libap.a"
 
-typedef int jmp_buf[10];
+/* room for sp, pc and the callee-saved registers of a 64-bit machine */
+typedef long long jmp_buf[8];
 #ifdef _POSIX_SOURCE
-typedef int sigjmp_buf[10];
+typedef long long sigjmp_buf[10];	/* savemask, blocked set, jmp_buf */
 #endif
 
 #ifdef __cplusplus

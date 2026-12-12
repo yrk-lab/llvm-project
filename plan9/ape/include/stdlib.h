@@ -49,6 +49,20 @@ extern int wctomb(char *, wchar_t);
 extern size_t mbstowcs(wchar_t *, const char *, size_t);
 extern size_t wcstombs(char *, const wchar_t *, size_t);
 
+/* C99 and C11 parts APE lacks: port/stdlib.c */
+typedef struct { long long quot, rem; } lldiv_t;
+extern long long llabs(long long);
+extern lldiv_t lldiv(long long, long long);
+extern float strtof(const char *, char **);
+extern long double strtold(const char *, char **);
+extern void *aligned_alloc(size_t, size_t);
+extern _Noreturn void _Exit(int);
+#ifdef _POSIX_SOURCE
+extern int posix_memalign(void **, size_t, size_t);
+extern int setenv(const char *, const char *, int);
+extern int unsetenv(const char *);
+#endif
+
 #ifdef _BSD_SOURCE
 extern char *mktemp(char *);
 #endif

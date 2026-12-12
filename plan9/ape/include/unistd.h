@@ -15,11 +15,11 @@
 
 #ifndef _SIZE_T
 #define _SIZE_T
-typedef unsigned long size_t;
+typedef __SIZE_TYPE__ size_t;
 #endif
 #ifndef _SSIZE_T
 #define _SSIZE_T
-typedef long ssize_t;
+typedef __PTRDIFF_TYPE__ ssize_t;
 #endif
 #ifndef NULL
 #ifndef NULL
@@ -86,7 +86,7 @@ extern "C" {
 /* process primitives */
 extern int execl(const char *, const char *, ...);
 extern int execv(const char *, const char **);
-extern int execle(const char *, const char *, const char *,  ...);
+extern int execle(const char *, const char *, ...);
 extern int execve(const char *, const char **, const char **);
 extern int execlp(const char *, const char *, ...);
 extern int execvp(const char *, const char **);

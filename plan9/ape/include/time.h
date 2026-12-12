@@ -53,11 +53,23 @@ extern char *ctime_r(const time_t *, char *);
 #ifdef _POSIX_SOURCE
 extern void tzset(void);
 
+typedef struct __locale *locale_t;
+extern size_t strftime_l(char *, size_t, const char *, const struct tm *, locale_t);
+
 struct timespec {
 	time_t tv_sec;
 	long tv_nsec;
 };
 extern int nanosleep(const struct timespec *req, struct timespec *rem);
+
+/* port/clock.c */
+typedef int clockid_t;
+#define CLOCK_REALTIME	0
+#define CLOCK_MONOTONIC	1
+#define CLOCK_PROCESS_CPUTIME_ID	2
+#define CLOCK_THREAD_CPUTIME_ID	3
+extern int clock_gettime(clockid_t, struct timespec *);
+extern int clock_getres(clockid_t, struct timespec *);
 #endif
 
 #ifdef __cplusplus

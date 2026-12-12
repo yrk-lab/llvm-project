@@ -35,6 +35,12 @@ extern char *strerror(int);
 extern size_t strlen(const char *);
 extern size_t strnlen(const char *, size_t);
 
+#ifdef _POSIX_SOURCE
+typedef struct __locale *locale_t;
+extern int strcoll_l(const char *, const char *, locale_t);
+extern size_t strxfrm_l(char *, const char *, size_t, locale_t);
+#endif
+
 #ifdef _REENTRANT_SOURCE
 extern char *strerror_r(int, const char *, int);
 extern char *strtok_r(char *, const char *, char **);
