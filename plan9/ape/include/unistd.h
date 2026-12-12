@@ -156,6 +156,7 @@ extern ssize_t read(int, void *, size_t);
 extern ssize_t write(int, const void *, size_t);
 #ifdef __TYPES_H
 extern int ftruncate(int, off_t);
+extern int truncate(const char *, off_t);	/* port/posix.c */
 /* port/posix.c */
 extern int fchown(int, uid_t, gid_t);
 extern int usleep(unsigned int);

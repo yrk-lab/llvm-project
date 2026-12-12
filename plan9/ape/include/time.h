@@ -55,10 +55,13 @@ extern void tzset(void);
 typedef struct __locale *locale_t;
 extern size_t strftime_l(char *, size_t, const char *, const struct tm *, locale_t);
 
+#ifndef __TIMESPEC
+#define __TIMESPEC
 struct timespec {
 	time_t tv_sec;
 	long tv_nsec;
 };
+#endif
 extern int nanosleep(const struct timespec *req, struct timespec *rem);
 
 /* port/clock.c */

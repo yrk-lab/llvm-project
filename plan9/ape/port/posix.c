@@ -16,6 +16,8 @@
 #include <pwd.h>
 #include <signal.h>
 #include <time.h>
+#include <utime.h>
+#include <sys/time.h>
 #include "lib.h"
 #include "sys9.h"
 #include "dir.h"
@@ -244,4 +246,29 @@ int
 getpwuid_r(uid_t uid, struct passwd *pw, char *buf, size_t n, struct passwd **res)
 {
 	return pwcopy(getpwuid(uid), pw, buf, n, res);
+}
+
+int
+utimes(const char *path, const struct timeval tv[2])
+{
+	struct utimbuf u;
+
+	if(tv == NULL)
+		return utime(path, NULL);
+	u.actime = tv[0].tv_sec;
+	u.modtime = tv[1].tv_sec;
+	return utime(path, &u);
+}
+
+int
+truncate(const char *path, off_t len)
+{
+	int fd, r;
+
+	fd = open(path, O_WRONLY);
+	if(fd < 0)
+		return -1;
+	r = ftruncate(fd, len);
+	close(fd);
+	return r;
 }

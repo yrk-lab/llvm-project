@@ -45,7 +45,7 @@ PORT=emutls locale clock stdlib malloc asprintf execl vfprintf vfscanf pthread\
 	mkfifo nanosleep sigset _errno\
 	mathc99 mathl cxa_atexit\
 	strdup execv execve execvp sigprocmask dirtostat sysconf posix\
-	wchar wctype wstdio vsscanf mbwc
+	wchar wctype wstdio vsscanf mbwc ioctl
 
 # C99 math that APE lacks, from LLVM's libc in this tree: the double
 # functions APE has not, and all float ones that libc has (port/
@@ -65,11 +65,32 @@ LIBMFLAGS='--target='$TARGET -O2 -std=c++17 -fno-exceptions -fno-rtti\
 	-I$LIBC -DLIBC_NAMESPACE=__llvm_libc_plan9 -DLIBC_COPT_PUBLIC_PACKAGING\
 	-D_POSIX_SOURCE
 
+# The compiler's support routines (128-bit and soft arithmetic,
+# overflow checks), from compiler-rt in this tree: its generic sources
+# but the Darwin and trampoline ones.
+CRT=../../compiler-rt/lib/builtins
+CRTFILES=absvdi2 absvsi2 absvti2 adddf3 addsf3 addvdi3 addvsi3 addvti3\
+	ashldi3 ashlti3 ashrdi3 ashrti3 bswapdi2 bswapsi2 clzdi2 clzsi2 clzti2\
+	cmpdi2 cmpti2 comparedf2 comparesf2 ctzdi2 ctzsi2 ctzti2 divdc3 divdf3\
+	divdi3 divmoddi4 divmodsi4 divmodti4 divsc3 divsf3 divsi3 divti3\
+	extendsfdf2 extendhfsf2 extendhfdf2 ffsdi2 ffssi2 ffsti2 fixdfdi fixdfsi\
+	fixdfti fixsfdi fixsfsi fixsfti fixunsdfdi fixunsdfsi fixunsdfti\
+	fixunssfdi fixunssfsi fixunssfti floatdidf floatdisf floatsidf floatsisf\
+	floattidf floattisf floatundidf floatundisf floatunsidf floatunsisf\
+	floatuntidf floatuntisf fp_mode int_util lshrdi3 lshrti3 moddi3 modsi3\
+	modti3 muldc3 muldf3 muldi3 mulodi4 mulosi4 muloti4 mulsc3 mulsf3\
+	multi3 mulvdi3 mulvsi3 mulvti3 negdf2 negdi2 negsf2 negti2 negvdi2\
+	negvsi2 negvti2 paritydi2 paritysi2 parityti2 popcountdi2 popcountsi2\
+	popcountti2 powidf2 powisf2 subdf3 subsf3 subvdi3 subvsi3 subvti3\
+	truncdfhf2 truncdfsf2 truncsfhf2 ucmpdi2 ucmpti2 udivdi3 udivmoddi4\
+	udivmodsi4 udivmodti4 udivsi3 udivti3 umoddi3 umodsi3 umodti3
+
 OFILES=\
 	${CFILES:%=$O/%.o}\
 	${PORT:%=$O/port/%.o}\
 	${LIBMD:%=$O/libm/%.o}\
 	${LIBMF:%=$O/libm/%.o}\
+	${CRTFILES:%=$O/crt/%.o}\
 	${MACHAPE:%=$O/apemach/%.o}\
 	${MACHC:%=$O/mach/%.o}\
 	${MACHS:%=$O/mach/%.o}\
@@ -115,6 +136,10 @@ $O/port/%.o:	port/%.c
 $O/libm/%.o:	$LIBC/src/math/generic/%.cpp
 	mkdir -p $O/libm
 	$CC $LIBMFLAGS -c -o $target $LIBC/src/math/generic/$stem.cpp
+
+$O/crt/%.o:	$CRT/%.c
+	mkdir -p $O/crt
+	$CC $CFLAGS -c -o $target $CRT/$stem.c
 
 $O/apemach/%.o:	$APE/$objtype/%.c
 	mkdir -p $O/apemach

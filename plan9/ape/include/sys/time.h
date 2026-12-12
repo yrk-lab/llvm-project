@@ -26,8 +26,18 @@ struct timezone {
 #define ITIMER_VIRTUAL 1
 #define ITIMER_PROF 3
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 extern int gettimeofday(struct timeval *, struct timezone *);
 int getitimer(int, struct itimerval *);
 int setitimer(int, const struct itimerval *, struct itimerval *);
+/* port/posix.c, to the second */
+extern int utimes(const char *, const struct timeval [2]);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* __SYSTIME_H */

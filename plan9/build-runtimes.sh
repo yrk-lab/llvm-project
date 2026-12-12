@@ -10,7 +10,7 @@
 #
 # Threads are on, over APE's single-threaded pthreads: libc++'s
 # mutexes and once work, no thread can be started.  No exceptions
-# (LLVM does not use them) and no filesystem library.  Wide characters
+# (LLVM does not use them).  Wide characters
 # are UTF-8 and Unicode code points, in APE's port/wchar.c;
 # random_device reads /dev/random through getentropy.
 set -e
@@ -30,7 +30,7 @@ cmake -G Ninja -S "$src/runtimes" -B "$build" \
 	-DLIBCXX_ENABLE_STATIC=ON -DLIBCXXABI_ENABLE_STATIC=ON \
 	-DLIBCXX_ENABLE_EXCEPTIONS=OFF -DLIBCXXABI_ENABLE_EXCEPTIONS=OFF \
 	-DLIBCXX_ENABLE_WIDE_CHARACTERS=ON \
-	-DLIBCXX_ENABLE_FILESYSTEM=OFF \
+	-DLIBCXX_ENABLE_FILESYSTEM=ON \
 	-DLIBCXX_ENABLE_RANDOM_DEVICE=ON \
 	-DLIBCXX_ENABLE_TIME_ZONE_DATABASE=OFF \
 	-DLIBCXX_ENABLE_THREADS=ON -DLIBCXX_HAS_PTHREAD_API=ON \

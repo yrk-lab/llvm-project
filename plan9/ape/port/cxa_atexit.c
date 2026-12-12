@@ -54,3 +54,10 @@ __cxa_thread_atexit_impl(void (*fn)(void*), void *arg, void *dso)
 {
 	return __cxa_atexit(fn, arg, dso);
 }
+
+/* libc++abi defines this only on Linux; elsewhere the C library does */
+int
+__cxa_thread_atexit(void (*fn)(void*), void *arg, void *dso)
+{
+	return __cxa_atexit(fn, arg, dso);
+}
