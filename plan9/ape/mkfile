@@ -40,11 +40,32 @@ CFILES=`{cd $APE && ls gen/*.c math/*.c plan9/*.c posix/*.c stdio/*.c | sed 's/\
 PORT=emutls locale clock stdlib malloc asprintf execl vfprintf vfscanf pthread\
 	mman statvfs dlfcn poll pio\
 	putenv strtoll strtoull 9write signal sigsuspend getpid\
-	mkfifo nanosleep sigset _errno
+	mkfifo nanosleep sigset _errno\
+	mathc99 mathl cxa_atexit
+
+# C99 math that APE lacks, from LLVM's libc in this tree: the double
+# functions APE has not, and all float ones that libc has (port/
+# mathc99.c has the rest).
+LIBC=../../libc
+LIBMD=exp2 expm1 ilogb log1p logb scalbn scalbln cbrt nearbyint rint\
+	lrint llrint round lround llround trunc remainder remquo copysign\
+	nan nextafter nexttoward fdim fmax fma
+LIBMF=acosf asinf atanf atan2f cosf sinf tanf acoshf asinhf atanhf\
+	coshf sinhf tanhf expf exp2f expm1f frexpf ilogbf ldexpf logf log10f\
+	log1pf log2f logbf modff scalbnf scalblnf cbrtf fabsf hypotf powf\
+	sqrtf erff ceilf floorf nearbyintf rintf lrintf llrintf roundf\
+	lroundf llroundf truncf fmodf remainderf remquof copysignf nanf\
+	nextafterf nexttowardf fdimf fmaxf fminf fmaf
+LIBMFLAGS='--target='$TARGET -O2 -std=c++17 -fno-exceptions -fno-rtti\
+	-nostdinc++ -nostdlibinc -isystem $objtype/include -isystem include\
+	-I$LIBC -DLIBC_NAMESPACE=__llvm_libc_plan9 -DLIBC_COPT_PUBLIC_PACKAGING\
+	-D_POSIX_SOURCE
 
 OFILES=\
 	${CFILES:%=$O/%.o}\
 	${PORT:%=$O/port/%.o}\
+	${LIBMD:%=$O/libm/%.o}\
+	${LIBMF:%=$O/libm/%.o}\
 	${MACHAPE:%=$O/apemach/%.o}\
 	${MACHC:%=$O/mach/%.o}\
 	${MACHS:%=$O/mach/%.o}\
@@ -86,6 +107,10 @@ $O/stdio/%.o:	$APE/stdio/%.c
 $O/port/%.o:	port/%.c
 	mkdir -p $O/port
 	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -I$APE/plan9 -I$APE/stdio -c -o $target port/$stem.c
+
+$O/libm/%.o:	$LIBC/src/math/generic/%.cpp
+	mkdir -p $O/libm
+	$CC $LIBMFLAGS -c -o $target $LIBC/src/math/generic/$stem.cpp
 
 $O/apemach/%.o:	$APE/$objtype/%.c
 	mkdir -p $O/apemach

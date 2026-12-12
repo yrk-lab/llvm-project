@@ -12,6 +12,9 @@
 #define _POSIX_PRIO_IO -1
 #define _POSIX_SYNC_IO -1
 #define _POSIX_VDISABLE -1
+/* clock_gettime and its CLOCK_MONOTONIC: port/clock.c */
+#define _POSIX_TIMERS 200809L
+#define _POSIX_MONOTONIC_CLOCK 200809L
 
 #ifndef _SIZE_T
 #define _SIZE_T

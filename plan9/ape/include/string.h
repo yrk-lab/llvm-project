@@ -41,8 +41,9 @@ extern int strcoll_l(const char *, const char *, locale_t);
 extern size_t strxfrm_l(char *, const char *, size_t, locale_t);
 #endif
 
-#ifdef _REENTRANT_SOURCE
-extern char *strerror_r(int, const char *, int);
+/* stdio/strerror.c: the GNU form, returning buf */
+#if defined(_REENTRANT_SOURCE) || defined(_POSIX_SOURCE)
+extern char *strerror_r(int, char *, int);
 extern char *strtok_r(char *, const char *, char **);
 #endif
 

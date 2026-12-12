@@ -80,6 +80,31 @@ extern int *_errnoloc;
 #define ECANCELED	61
 #define EINPROGRESS	62
 
+/*
+ * Later POSIX, for C++'s std::errc; APE never sets them, strerror
+ * calls them unknown.
+ */
+#define EALREADY	63
+#define ELOOP		64
+#define EOVERFLOW	65
+#define ENOTSUP		66
+#define EILSEQ		67
+#define ETXTBSY		68
+#define EBADMSG		69
+#define EIDRM		70
+#define ENOMSG		71
+#define EPROTO		72
+#define ENOLINK		73
+#define ENODATA		74
+#define ETIME		75
+#define ENOSR		76
+#define ENOSTR		77
+#define ENOTRECOVERABLE	78
+#define EOWNERDEAD	79
+
+/* the largest: EPLAN9 */
+#define ELAST		1002
+
 #endif /* _POSIX_SOURCE */
 
 #endif /* __ERRNO */

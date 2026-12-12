@@ -5,7 +5,8 @@
 #	plan9/build-runtimes.sh root bindir builddir [objtype]
 #
 # root: the 9front tree (sysroot); bindir: clang, ld.lld, llvm-ar,
-# elf2aout; builddir: where to build.
+# elf2aout; builddir: where to build.  CMake's checks compile
+# without linking: libc++ is not there yet to link against.
 #
 # Threads are on, over APE's single-threaded pthreads: libc++'s
 # mutexes and once work, no thread can be started.  No exceptions
@@ -22,6 +23,7 @@ cmake -G Ninja -S "$src/runtimes" -B "$build" \
 	-DCMAKE_TOOLCHAIN_FILE="$src/plan9/cmake/plan9-$objtype.cmake" \
 	-DPLAN9_ROOT="$root" -DPLAN9_BIN="$bin" \
 	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
 	-DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" \
 	-DLIBCXX_ENABLE_SHARED=OFF -DLIBCXXABI_ENABLE_SHARED=OFF \
 	-DLIBCXX_ENABLE_STATIC=ON -DLIBCXXABI_ENABLE_STATIC=ON \
@@ -32,6 +34,8 @@ cmake -G Ninja -S "$src/runtimes" -B "$build" \
 	-DLIBCXX_ENABLE_TIME_ZONE_DATABASE=OFF \
 	-DLIBCXX_ENABLE_THREADS=ON -DLIBCXX_HAS_PTHREAD_API=ON \
 	-DLIBCXXABI_ENABLE_THREADS=ON -DLIBCXXABI_HAS_PTHREAD_API=ON \
+	-DLIBCXX_HAS_PTHREAD_LIB=OFF -DLIBCXX_HAS_RT_LIB=OFF \
+	-DLIBCXXABI_HAS_PTHREAD_LIB=OFF \
 	-DLIBCXX_CXX_ABI=libcxxabi \
 	-DLIBCXXABI_USE_LLVM_UNWINDER=OFF \
 	-DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXXABI_INCLUDE_TESTS=OFF \

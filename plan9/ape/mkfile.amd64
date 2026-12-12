@@ -2,6 +2,6 @@
 TARGET=x86_64-unknown-plan9
 # C files of APE's own amd64 directory that need no change
 MACHAPE=_seek lock
-# ours, in amd64/: process entry, setjmp and friends, notes
-MACHC=callmain notetramp
+# ours, in amd64/: process entry, setjmp and friends, notes, fenv
+MACHC=callmain notetramp fenv
 MACHS=main9 asm notify

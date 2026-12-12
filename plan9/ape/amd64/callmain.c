@@ -8,6 +8,7 @@
 #include "../plan9/sys9.h"
 #include <stdlib.h>
 #include <string.h>
+#include <fenv.h>
 
 extern	void _envsetup(void);
 extern	char **environ;
@@ -33,6 +34,11 @@ _callmain(int argc, char **argv)
 	void *privates[NPRIVATES];
 	Initfn *f;
 
+	/*
+	 * Mask the floating-point traps Plan 9 enables: C99 programs
+	 * expect NaNs and infinities, not notes.
+	 */
+	fesetenv(FE_DFL_ENV);
 	memset(privates, 0, sizeof(privates));
 	err[0] = '\0';
 	_privates = privates;
