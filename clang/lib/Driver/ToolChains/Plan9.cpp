@@ -69,16 +69,19 @@ void Plan9::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
 
   if (DriverArgs.hasArg(options::OPT_nostdinc))
     return;
+  bool StdLib = !DriverArgs.hasArg(options::OPT_nostdlibinc);
+  // The machine's APE headers come first: its float.h adds to the
+  // compiler's with #include_next.
+  if (StdLib)
+    addSystemInclude(
+        DriverArgs, CC1Args,
+        sysrootPath(D, (Twine(getObjtype(getTriple())) + "/include/clang/ape")
+                           .str()));
   if (!DriverArgs.hasArg(options::OPT_nobuiltininc))
     addSystemInclude(DriverArgs, CC1Args, concat(D.ResourceDir, "/include"));
-  if (DriverArgs.hasArg(options::OPT_nostdlibinc))
-    return;
-  addSystemInclude(
-      DriverArgs, CC1Args,
-      sysrootPath(D, (Twine(getObjtype(getTriple())) + "/include/clang/ape")
-                         .str()));
-  addSystemInclude(DriverArgs, CC1Args,
-                   sysrootPath(D, "sys/include/clang/ape"));
+  if (StdLib)
+    addSystemInclude(DriverArgs, CC1Args,
+                     sysrootPath(D, "sys/include/clang/ape"));
 }
 
 void Plan9::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
