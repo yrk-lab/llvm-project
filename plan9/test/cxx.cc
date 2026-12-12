@@ -38,6 +38,21 @@ static Global global;
 
 thread_local int tls = 7;
 
+// The Itanium ABI tells a virtual member pointer by bit 0, so member
+// functions must be at even addresses (6l does not align functions;
+// a translated program once called a non-virtual one through its
+// vtable).  Many small ones, so some would fall on odd addresses.
+struct Many {
+  int v = 1;
+  __attribute__((noinline)) int f0() { return v + 0; }
+  __attribute__((noinline)) int f1() { return v + 1; }
+  __attribute__((noinline)) int f2() { return v + 2; }
+  __attribute__((noinline)) int f3() { return v + 3; }
+  __attribute__((noinline)) int f4() { return v + 4; }
+  __attribute__((noinline)) int f5() { return v + 5; }
+  virtual int g() { return 100; }
+};
+
 struct alignas(64) Wide {
   char c[64];
 };
@@ -100,6 +115,14 @@ int main() {
   std::string big(1 << 20, 'a');
   big += "b";
   check("big string", big.size() == (1u << 20) + 1 && big.back() == 'b');
+
+  int (Many::*pm[])() = {&Many::f0, &Many::f1, &Many::f2, &Many::f3,
+                         &Many::f4, &Many::f5, &Many::g};
+  Many many;
+  int sum = 0;
+  for (auto p : pm)
+    sum += (many.*p)();
+  check("member function pointers", sum == 21 + 100);
 
   if (failed) {
     std::printf("%d failed\n", failed);
