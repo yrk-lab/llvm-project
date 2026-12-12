@@ -349,7 +349,8 @@ public:
     Firmware,
     QURT,
     H2,
-    LastOSType = H2
+    Plan9,
+    LastOSType = Plan9
   };
   enum EnvironmentType {
     UnknownEnvironment,
@@ -855,6 +856,9 @@ public:
 
   bool isOSSerenity() const { return getOS() == Triple::Serenity; }
 
+  /// Plan 9 (9front): static a.out(6) executables made from ELF objects.
+  bool isOSPlan9() const { return getOS() == Triple::Plan9; }
+
   /// Tests whether the OS is QURT.
   bool isOSQurt() const { return getOS() == Triple::QURT; }
 
@@ -1275,7 +1279,7 @@ public:
   /// Note: Android API level 29 (10) introduced ELF TLS.
   bool hasDefaultEmulatedTLS() const {
     return (isAndroid() && isAndroidVersionLT(29)) || isOSOpenBSD() ||
-           isWindowsCygwinEnvironment() || isOHOSFamily();
+           isWindowsCygwinEnvironment() || isOHOSFamily() || isOSPlan9();
   }
 
   /// True if the target uses TLSDESC by default.

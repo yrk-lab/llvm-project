@@ -1139,6 +1139,37 @@ public:
   }
 };
 
+// Plan 9 (9front) target: the processor's usual ELF calling convention,
+// with the Plan 9 compilers' data model, so that the system's headers and
+// the kernel's structures read the same: long is 32 bits, long double is
+// double. size_t, ptrdiff_t and intptr_t are as wide as a pointer.
+template <typename Target>
+class LLVM_LIBRARY_VISIBILITY Plan9TargetInfo : public OSTargetInfo<Target> {
+protected:
+  void getOSDefines(const LangOptions &Opts, const llvm::Triple &Triple,
+                    MacroBuilder &Builder) const override {
+    Builder.defineMacro("__plan9__");
+    Builder.defineMacro("__Plan9__");
+  }
+
+public:
+  Plan9TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : OSTargetInfo<Target>(Triple, Opts) {
+    this->LongWidth = this->LongAlign = 32;
+    this->LongDoubleWidth = this->LongDoubleAlign = 64;
+    this->LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+    this->WCharType = TargetInfo::UnsignedInt;
+    this->WIntType = TargetInfo::UnsignedInt;
+    if (this->PointerWidth == 64) {
+      this->IntMaxType = TargetInfo::SignedLongLong;
+      this->Int64Type = TargetInfo::SignedLongLong;
+      this->SizeType = TargetInfo::UnsignedLongLong;
+      this->PtrDiffType = TargetInfo::SignedLongLong;
+      this->IntPtrType = TargetInfo::SignedLongLong;
+    }
+  }
+};
+
 } // namespace targets
 } // namespace clang
 #endif // LLVM_CLANG_LIB_BASIC_TARGETS_OSTARGETS_H
