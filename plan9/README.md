@@ -65,7 +65,32 @@ Emulated TLS. amd64 Plan 9 has no user thread pointer, so
 thread_local goes through __emutls_get_address (ape/port/emutls.c).
 
 APE rather than Plan 9's own libc. libc++ and LLVM need POSIX: stdio,
-unistd, errno, fork and exec. APE has all of it.
+unistd, errno, fork and exec. APE has all of it. What it lacks goes in
+ape/port: C99 math, fenv, wide characters, mmap, poll, sigaction with
+SA_SIGINFO, realpath and the like. A file of APE that must change is
+copied there whole and dropped from the build of APE's own directory,
+so the 9front tree is never edited.
+
+C99 math from LLVM's libc. APE has C89's math only. LLVM's libc
+(libc/src/math) has the rest, correctly rounded, as C++ sources that
+compile on their own; ape/mkfile builds the ones needed into libap.a.
+
+Floating point traps off. Plan 9 starts processes with invalid
+operation, divide by zero and overflow trapping; C and C++ code expects
+IEEE results. The process entry sets the default environment.
+
+One thread. APE's pthreads are single-threaded stubs, and LLVM is
+built with LLVM_ENABLE_THREADS off. libc++ still has threads on, so
+mutexes and call_once work.
+
+mmap by copying. Plan 9 has no file mapping. mmap reads the file into
+memory and, for a shared writable mapping, writes it back on msync and
+munmap. LLVM maps files to read them and to write its outputs; both
+work.
+
+Wide characters are Unicode code points and the multibyte form is
+UTF-8, as everywhere in Plan 9, with one locale. The wide printf and
+scanf convert the format and use the byte functions.
 
 
 ## Layout
@@ -104,6 +129,11 @@ On Linux, with plan9port's mk on the path and a 9front tree in $root:
 - thread_local variables are shared by processes that share memory.
 - APE prints no Plan 9 format verbs, and #pragma varargck and #pragma
   lib are ignored: libraries are named on the link line.
+- %lc and %ls are not understood by the wide printf and scanf.
+- Wide character classes are exact for Latin-1 only; above it, case is
+  known for Latin, Greek, Cyrillic and Armenian, and other letters are
+  letters without case.
+- A note gives a SA_SIGINFO handler only si_signo.
 
 
 ## Status
