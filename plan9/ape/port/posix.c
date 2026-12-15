@@ -272,3 +272,25 @@ truncate(const char *path, off_t len)
 	close(fd);
 	return r;
 }
+
+/* /dev/sysname, as APE's libbsd has it */
+int
+gethostname(char *name, size_t len)
+{
+	char buf[128];
+	int fd, n;
+
+	if(len == 0)
+		return 0;
+	fd = open("/dev/sysname", O_RDONLY);
+	if(fd < 0)
+		return -1;
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	if(n <= 0)
+		return -1;
+	buf[n] = 0;
+	strncpy(name, buf, len);
+	name[len-1] = 0;
+	return 0;
+}

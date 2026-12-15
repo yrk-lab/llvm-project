@@ -162,6 +162,7 @@ extern int fchown(int, uid_t, gid_t);
 extern int usleep(unsigned int);
 extern pid_t getsid(pid_t);
 extern int getpagesize(void);
+extern int gethostname(char *, size_t);
 extern int getentropy(void *, size_t);
 extern off_t lseek(int, off_t, int);
 extern ssize_t pread(int, void *, size_t, off_t);

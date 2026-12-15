@@ -46,7 +46,7 @@ extern char	*mktemp(char *);
 extern char	*sys_errlist[];
 extern int		sys_nerr;
 
-extern int	gethostname(char*, int);
+extern int	gethostname(char*, size_t);
 
 #ifdef __cplusplus
 }
