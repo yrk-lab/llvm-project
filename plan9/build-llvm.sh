@@ -12,12 +12,20 @@
 # No threads (LLVM_ENABLE_THREADS=OFF): APE's pthreads cannot start
 # one.  No zlib, zstd, libxml2 or terminfo.  Plugins and dynamic
 # loading are off: Plan 9 has no shared libraries.
+#
+# clang looks for its own headers (stddef.h, the intrinsics) in
+# /$objtype/lib/clang/<major version>, next to APE and libc++, not
+# relative to where the binary is: on Plan 9 it runs as /bin/clang,
+# a union of directories.  Install them there from the host build's
+# lib/clang/<version>/include.
 set -e
 root=$1
 bin=$2
 build=$3
 objtype=${4:-amd64}
 src=$(cd "$(dirname "$0")/.." && pwd)
+major=$(sed -n 's/^ *set(LLVM_VERSION_MAJOR \([0-9]*\)).*/\1/p' \
+	"$src/cmake/Modules/LLVMVersion.cmake")
 
 case $objtype in
 amd64)	targets=X86 ;;
@@ -35,6 +43,7 @@ cmake -G Ninja -S "$src/llvm" -B "$build" \
 	-DLLVM_NATIVE_TOOL_DIR="$bin" \
 	-DLLVM_TABLEGEN="$bin/llvm-tblgen" \
 	-DCLANG_TABLEGEN="$bin/clang-tblgen" \
+	-DCLANG_RESOURCE_DIR="/$objtype/lib/clang/$major" \
 	-DLLVM_ENABLE_THREADS=OFF \
 	-DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF \
 	-DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_TERMINFO=OFF \
