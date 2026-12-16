@@ -2,8 +2,8 @@
 #define __TYPES_H
 
 #pragma lib "/$M/lib/ape/libap.a"
-typedef	unsigned short	ino_t;
-typedef	unsigned short	dev_t;
+typedef	unsigned long long	ino_t;
+typedef	unsigned int	dev_t;
 typedef	long long		off_t;
 typedef unsigned short	mode_t;
 typedef short		uid_t;

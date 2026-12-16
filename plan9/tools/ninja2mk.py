@@ -3,7 +3,7 @@
 Plan 9's mk can run the build natively (there is no ninja or cmake on
 9front).
 
-	ninja2mk.py [-s srcdir=VAR] [-r prefix=replacement] build.ninja targets... >mkfile
+	ninja2mk.py [-r prefix=replacement] [-x rule-regexp] build.ninja targets... >mkfile
 
 Only what CMake's Ninja generator writes is understood: rules,
 build statements, variables (file, rule and build scope), include
@@ -15,6 +15,11 @@ targets need are written, in dependency order.
 
 Paths: -r replaces a prefix in every path and command (the Linux
 source and build directories with the ones they have on Plan 9).
+
+-x leaves out the build statements whose rule matches the regular
+expression (CUSTOM_COMMAND: tablegen and header copies); their outputs
+must then be in the build directory already, copied from the cross
+build.
 """
 import os
 import re
@@ -225,6 +230,7 @@ CMAKE_E = {
     "copy": "cp",
     "copy_if_different": "cp",
     "create_symlink": "cp",
+    "cmake_symlink_executable": "cp",
     "echo": "echo",
 }
 
@@ -252,6 +258,11 @@ def to_rc(cmd, cmake):
                 src, dst = args
                 out.append("cp %s %s" % (rcquote(os.path.join(os.path.dirname(dst), src)), rcquote(dst)))
                 continue
+            if sub == "cmake_symlink_executable":
+                # the versioned executable and its plain name: a copy
+                src, dst = args
+                out.append("cp %s %s" % (rcquote(src), rcquote(dst)))
+                continue
             out.append(CMAKE_E[sub] + " " + " ".join(rcquote(a) for a in args))
             continue
         if words and words[0] == "cd":
@@ -262,7 +273,7 @@ def to_rc(cmd, cmake):
 
 
 def rcquote(w):
-    if w == "" or re.search(r"[^A-Za-z0-9_./=+,:%@-]", w):
+    if w == "" or re.search(r"[^A-Za-z0-9_./+,:%@-]", w):
         return "'" + w.replace("'", "''") + "'"
     return w
 
@@ -270,9 +281,13 @@ def rcquote(w):
 def main():
     args = sys.argv[1:]
     repl = []
-    while args and args[0] == "-r":
-        a, _, b = args[1].partition("=")
-        repl.append((a, b))
+    skip = []
+    while args and args[0] in ("-r", "-x"):
+        if args[0] == "-r":
+            a, _, b = args[1].partition("=")
+            repl.append((a, b))
+        else:
+            skip.append(re.compile(args[1]))
         args = args[2:]
     path, targets = args[0], args[1:]
     n = Ninja()
@@ -290,14 +305,27 @@ def main():
     print()
     print("all:V: " + " ".join(fix(t) for t in targets))
     print()
+    def isphony(d):
+        b = n.byout.get(d)
+        return b is not None and b.rule == "phony"
+
     for b in needed(n, targets):
         out0 = fix(b.outputs[0])
-        deps = [fix(d) for d in b.inputs + b.implicit + b.order]
+        # Order-only dependencies (||) only say that generated headers
+        # must exist first, and phony targets group them: they are
+        # files here already (-x) or made by their own rules, so mk
+        # sees neither; a file depending on a virtual target would be
+        # remade on every run.
+        deps = [fix(d) for d in b.inputs + b.implicit
+                if d not in (".", "") and not isphony(d)]
         if b.rule == "phony":
-            print("%s:V: %s" % (out0, " ".join(deps)))
-            print()
+            if b.outputs[0] in targets:
+                print("%s:V: %s" % (out0, " ".join(deps)))
+                print()
             continue
         if "RERUN_CMAKE" in b.rule or "VERIFY_GLOBS" in b.rule:
+            continue
+        if any(r.search(b.rule) for r in skip):
             continue
         cmd = fix(to_rc(n.command(b), "cmake"))
         # mkdir the output's directory: ninja does that, mk does not
