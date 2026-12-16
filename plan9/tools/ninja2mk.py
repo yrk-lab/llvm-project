@@ -330,7 +330,8 @@ def main():
         cmd = fix(to_rc(n.command(b), "cmake"))
         # mkdir the output's directory: ninja does that, mk does not
         d = os.path.dirname(out0)
-        pre = "mkdir -p %s && " % rcquote(d) if d else ""
+        # (two rules may race to make it: only the command's status counts)
+        pre = "mkdir -p %s >[2]/dev/null; " % rcquote(d) if d else ""
         print("%s: %s" % (out0, " ".join(deps)))
         print("\t" + pre + cmd)
         for o in b.outputs[1:]:
