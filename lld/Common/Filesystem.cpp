@@ -76,7 +76,9 @@ void lld::unlinkAsync(StringRef path) {
   }
   sys::fs::remove(path);
 #else
-  if (parallel::strategy.ThreadsRequested == 1)
+  // One thread requested, or LLVM built without threads (where a
+  // std::thread may not be able to start at all).
+  if (parallel::strategy.compute_thread_count() == 1)
     return;
 
   // We cannot just remove path from a different thread because we are now going

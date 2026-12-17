@@ -119,6 +119,40 @@ On Linux, with plan9port's mk on the path and a 9front tree in $root:
     cc -o bin/elf2aout plan9/elf2aout/elf2aout.c
     cd plan9/ape && mk ROOT=$root CC=.../bin/clang AR=.../bin/llvm-ar install
 
+Then libc++ and libc++abi (plan9/build-runtimes.sh) and clang, ld.lld
+and llvm-ar for Plan 9 (plan9/build-llvm.sh), cross-compiled into a
+build directory of a.out files.
+
+clang's own headers go in /$objtype/lib/clang/<major version> (the
+build directory's lib/clang/<version>/include): on Plan 9 clang runs
+as /bin/clang, a union, so it is configured with that absolute path.
+
+Building on Plan 9: there is no cmake or ninja there, so the cross
+build's build.ninja is turned into a mkfile:
+
+    plan9/tools/ninja2mk.py -r linuxpath=plan9path ... \
+        -x CUSTOM_COMMAND build.ninja bin/clang bin/lld bin/llvm-ar >mkfile
+
+-x leaves out tablegen and the copying of headers: their output is
+taken from the cross build directory, copied over without the
+objects.  The source tree needs llvm, clang, lld, cmake, third-party,
+libc (LLVM's math, shared/) and libunwind (a Mach-O header lld
+includes).  Then, with the cross-built tools as /$objtype/bin/clang,
+ld.lld and llvm-ar:
+
+    cd builddir; NPROC=4 mk all
+
+With 4 processors this takes about 3 hours.
+
+
+## Self-hosting
+
+clang built on 9front by the cross-built clang (stage 2), and clang
+built on 9front by that one (stage 3), are byte-identical, and both
+are byte-identical to the cross-built clang: the build is
+deterministic and independent of the host.  The same holds for ld.lld
+and llvm-ar.
+
 
 ## Known imperfections
 
@@ -139,4 +173,4 @@ On Linux, with plan9port's mk on the path and a 9front tree in $root:
 ## Status
 
 See the project board "Plan 9 support in clang". In short: amd64 only
-so far.
+so far; clang, ld.lld and llvm-ar build themselves on 9front.
