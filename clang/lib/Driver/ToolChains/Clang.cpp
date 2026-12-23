@@ -7647,8 +7647,9 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
       D.Diag(diag::err_drv_invalid_value)
           << A->getAsString(Args) << A->getValue();
     }
-  } else if (!IsMSVCCompat) {
-    // Imitate GCC 4.2.1 by default if -fms-compatibility is not in effect.
+  } else if (!IsMSVCCompat && !TC.getTriple().isPlan9KenCC()) {
+    // Imitate GCC 4.2.1 by default if -fms-compatibility is not in effect,
+    // and not where clang stands in for the Plan 9 compilers.
     GNUCVer = VersionTuple(4, 2, 1);
   }
   if (!GNUCVer.empty()) {

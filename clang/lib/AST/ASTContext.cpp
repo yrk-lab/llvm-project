@@ -11922,6 +11922,10 @@ QualType ASTContext::mergeTypes(QualType LHS, QualType RHS, bool OfBlockPointer,
                                         BlockReturnType, IsConditionalOperator))
     return *MergedOBT;
 
+  // The Plan 9 compilers compare types without their qualifiers.
+  if (LangOpts.Plan9Extensions && !LangOpts.CPlusPlus)
+    Unqualified = true;
+
   if (Unqualified) {
     LHS = LHS.getUnqualifiedType();
     RHS = RHS.getUnqualifiedType();

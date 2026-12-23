@@ -36,3 +36,8 @@ _Static_assert((Plain)-1 < 0, "");
 
 Other init = {.x 3};
 _Static_assert(sizeof("\x7fELF") == 5, "");
+
+void perror(char *);
+void perror(const char *);
+int apply(int (*)(const void *, const void *));
+int apply(int (*)(void *, void *));

@@ -43,8 +43,6 @@ Structs are laid out as 6c does it, including bit-fields and
   plus a short is a uint.  clang follows the C standard and makes it an
   int.  A comparison or a right shift of a negative result differs.
 - Floating point enum constants are not accepted.
-- stdio.h together with libc.h is an error, because they declare perror
-  differently (gview.c and join.c in /sys/src/cmd).
 - acid shows source lines and walks the stack, but it doesn't know the
   names of clang's parameters and local variables.
 - Data is aligned to 8 at most.  A variable declared with a larger
@@ -166,7 +164,7 @@ test/kencc holds programs to build with 6c and clang and mix:
 - dyn.c: alloca and variable length arrays;
 - crash.c: a crash below libc's qsort, for acid's stack trace.
 
-Beyond these, clang compiles 153 of the 155 single-file commands in
+Beyond these, clang compiles all 155 single-file commands in
 /sys/src/cmd, and they link with a libc and libbio whose C members are
 clang's too.  36 of them were compared with the system's own; all
 print the same but ar, which ends a 16-character name with whatever
