@@ -162,7 +162,8 @@ BigArchiveMemberHeader::BigArchiveMemberHeader(const Archive *Parent,
 Expected<StringRef> ArchiveMemberHeader::getRawName() const {
   char EndCond;
   auto Kind = Parent->kind();
-  if (Kind == Archive::K_BSD || Kind == Archive::K_DARWIN64) {
+  if (Kind == Archive::K_BSD || Kind == Archive::K_DARWIN64 ||
+      Kind == Archive::K_PLAN9) {
     if (ArMemHdr->Name[0] == ' ') {
       uint64_t Offset =
           reinterpret_cast<const char *>(ArMemHdr) - Parent->getData().data();
@@ -904,6 +905,29 @@ Archive::Archive(MemoryBufferRef Source, Error &Err)
   //  even if the string table is empty. However, lib.exe does not in fact
   //  seem to create the third member if there's no member whose filename
   //  exceeds 15 characters. So the third member is optional.
+  // Plan 9 archive format
+  //  First member : __.SYMDEF, a sequence of a type character, the offset of
+  //  the member and a null-terminated name.  A BSD one starts with a multiple
+  //  of 8, which neither 'T' nor 'D' is.
+  //  There is no string table, file names are cut to 16 characters.
+
+  if (Name.rtrim(' ') == "__.SYMDEF") {
+    Expected<StringRef> BufOrErr = C->getBuffer();
+    if (!BufOrErr) {
+      Err = BufOrErr.takeError();
+      return;
+    }
+    StringRef Buf = *BufOrErr;
+    if (Buf.empty() || Buf[0] == 'T' || Buf[0] == 'D') {
+      Format = K_PLAN9;
+      SymbolTable = Buf;
+      if (Increment())
+        return;
+      setFirstRegular(*C);
+      Err = Error::success();
+      return;
+    }
+  }
 
   if (Name == "__.SYMDEF" || Name == "__.SYMDEF_64") {
     if (Name == "__.SYMDEF")
@@ -1181,6 +1205,9 @@ Expected<Archive::Child> Archive::Symbol::getMember() const {
     // We multiply the SymbolIndex by 8 to reach the correct entry,
     // and read the first 4 bytes (the offset).
     Offset = read32be(Offsets + SymbolIndex * 8);
+  } else if (Parent->kind() == K_PLAN9) {
+    // The offset is right before the name.
+    Offset = read32le(Buf + StringIndex - 4);
   } else {
     // Skip offsets.
     uint32_t MemberCount = read32le(Buf);
@@ -1259,6 +1286,9 @@ Archive::Symbol Archive::Symbol::getNext() const {
   } else {
     // Go to one past next null.
     t.StringIndex = Parent->getSymbolTable().find('\0', t.StringIndex) + 1;
+    // Skip the type and offset of the next one.
+    if (Parent->kind() == K_PLAN9)
+      t.StringIndex += 5;
   }
   ++t.SymbolIndex;
   return t;
@@ -1319,6 +1349,8 @@ Archive::symbol_iterator Archive::symbol_begin() const {
     // Here we skip parts 1 and 2 to reach the start of the string table.
     uint32_t SymbolCount = read32be(buf);
     buf += sizeof(uint32_t) + (SymbolCount * (sizeof(uint64_t)));
+  } else if (kind() == K_PLAN9) {
+    buf += 5; // The first type and offset.
   } else {
     uint32_t member_count = 0;
     uint32_t symbol_count = 0;
@@ -1394,6 +1426,17 @@ uint32_t Archive::getNumberOfSymbols() const {
     return read64le(buf) / 16;
   if (kind() == K_ZOS)
     return read32be(buf);
+  if (kind() == K_PLAN9) {
+    // What is left at the end is at most a byte of padding.
+    uint32_t Count = 0;
+    for (size_t I = 5; I < getSymbolTable().size(); I += 5) {
+      I = getSymbolTable().find('\0', I);
+      if (I++ == StringRef::npos)
+        break;
+      ++Count;
+    }
+    return Count;
+  }
   uint32_t member_count = 0;
   member_count = read32le(buf);
   buf += 4 + (member_count * 4); // Skip offsets.

@@ -24,6 +24,7 @@ add_llvm_component_library(LLVMObject
   ObjectFile.cpp
   OffloadBinary.cpp
   OffloadBundle.cpp
+  Plan9Object.cpp
   RecordStreamer.cpp
   RelocationResolver.cpp
   SFrameParser.cpp

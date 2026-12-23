@@ -391,7 +391,8 @@ public:
     K_DARWIN64,
     K_COFF,
     K_AIXBIG,
-    K_ZOS
+    K_ZOS,
+    K_PLAN9
   };
 
   Kind kind() const { return (Kind)Format; }
@@ -447,7 +448,7 @@ private:
   StringRef FirstRegularData;
   uint16_t FirstRegularStartOfFile = -1;
 
-  unsigned Format : 3;
+  unsigned Format : 4;
   unsigned IsThin : 1;
   mutable std::vector<std::unique_ptr<MemoryBuffer>> ThinBuffers;
 };

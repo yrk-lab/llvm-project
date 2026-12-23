@@ -24,6 +24,7 @@
 #include "llvm/Object/IRObjectFile.h"
 #include "llvm/Object/MachO.h"
 #include "llvm/Object/ObjectFile.h"
+#include "llvm/Object/Plan9Object.h"
 #include "llvm/Object/SymbolicFile.h"
 #include "llvm/Object/XCOFFObjectFile.h"
 #include "llvm/Support/Alignment.h"
@@ -78,6 +79,9 @@ object::Archive::Kind NewArchiveMember::detectKindFromObject() const {
 
   // Squelch the error in case we had a non-object file.
   consumeError(OptionalObject.takeError());
+
+  if (object::isPlan9Object(MemBufferRef.getBuffer()))
+    return object::Archive::K_PLAN9;
 
   // If we're adding a bitcode file to the archive, detect the Archive kind
   // based on the target triple.
@@ -204,6 +208,7 @@ static bool isBSDLike(object::Archive::Kind Kind) {
   case object::Archive::K_BSD:
   case object::Archive::K_DARWIN:
   case object::Archive::K_DARWIN64:
+  case object::Archive::K_PLAN9:
     return true;
   }
   llvm_unreachable("not supported for writting");
@@ -321,6 +326,7 @@ static bool is64BitKind(object::Archive::Kind Kind) {
   case object::Archive::K_DARWIN:
   case object::Archive::K_COFF:
   case object::Archive::K_ZOS:
+  case object::Archive::K_PLAN9:
     return false;
   case object::Archive::K_AIXBIG:
   case object::Archive::K_DARWIN64:
@@ -566,6 +572,7 @@ getSymbolicFile(MemoryBufferRef Buf, LLVMContext &Context,
       case object::Archive::K_DARWIN:
       case object::Archive::K_DARWIN64:
       case object::Archive::K_ZOS:
+      case object::Archive::K_PLAN9:
         return ObjOrErr.takeError();
       }
     }
@@ -1168,6 +1175,65 @@ Expected<std::string> computeArchiveRelativePath(StringRef From, StringRef To) {
   return std::string(Relative);
 }
 
+/// What Plan 9's ar writes: file names cut to 16 characters, and first a
+/// __.SYMDEF that the linkers insist on, even if nothing is in it.
+static Error writePlan9Archive(raw_ostream &Out,
+                               ArrayRef<NewArchiveMember> NewMembers,
+                               bool WriteSymtab, bool Deterministic) {
+  auto PrintHeader = [&](StringRef Name,
+                         sys::TimePoint<std::chrono::seconds> ModTime,
+                         unsigned UID, unsigned GID, unsigned Perms,
+                         uint64_t Size) {
+    printWithSpacePadding(Out, Name.take_front(16), 16);
+    printRestOfMemberHeader(Out, ModTime, UID, GID, Perms, Size);
+  };
+  const uint64_t HeaderSize = 60;
+
+  std::vector<std::vector<object::Plan9Symbol>> Syms(NewMembers.size());
+  uint64_t SymdefSize = 0;
+  for (auto [M, S] : zip_equal(NewMembers, Syms)) {
+    if (!WriteSymtab || !object::isPlan9Object(M.Buf->getBuffer()))
+      continue;
+    auto SymsOrErr = object::getPlan9Symbols(M.Buf->getBuffer());
+    if (!SymsOrErr)
+      return createFileError(M.MemberName, SymsOrErr.takeError());
+    S = std::move(*SymsOrErr);
+    for (const object::Plan9Symbol &Sym : S)
+      SymdefSize += 1 + 4 + Sym.Name.size() + 1;
+  }
+
+  Out << "!<arch>\n";
+  uint64_t Pos = strlen("!<arch>\n");
+  if (WriteSymtab) {
+    PrintHeader("__.SYMDEF", now(Deterministic), 0, 0, 0644,
+                alignTo(SymdefSize, 2));
+    Pos += HeaderSize + alignTo(SymdefSize, 2);
+    for (auto [M, S] : zip_equal(NewMembers, Syms)) {
+      if (!isUInt<32>(Pos))
+        return createFileError(M.MemberName,
+                               make_error<object::GenericBinaryError>(
+                                   "too large for a Plan 9 archive"));
+      for (const object::Plan9Symbol &Sym : S) {
+        Out << Sym.Type;
+        printLE<uint32_t>(Out, Pos);
+        Out << Sym.Name << '\0';
+      }
+      Pos += HeaderSize + alignTo(M.Buf->getBufferSize(), 2);
+    }
+    if (SymdefSize % 2)
+      Out << '\0';
+  }
+  for (const NewArchiveMember &M : NewMembers) {
+    PrintHeader(M.MemberName, M.ModTime, M.UID, M.GID, M.Perms,
+                M.Buf->getBufferSize());
+    Out << M.Buf->getBuffer();
+    if (M.Buf->getBufferSize() % 2)
+      Out << '\0';
+  }
+  Out.flush();
+  return Error::success();
+}
+
 Error writeArchiveToStream(raw_ostream &Out,
                            ArrayRef<NewArchiveMember> NewMembers,
                            SymtabWritingMode WriteSymtab,
@@ -1175,6 +1241,11 @@ Error writeArchiveToStream(raw_ostream &Out,
                            bool Thin, std::optional<bool> IsEC,
                            function_ref<void(Error)> Warn) {
   assert((!Thin || !isBSDLike(Kind)) && "Only the gnu format has a thin mode");
+
+  if (Kind == object::Archive::K_PLAN9)
+    return writePlan9Archive(Out, NewMembers,
+                             WriteSymtab != SymtabWritingMode::NoSymtab,
+                             Deterministic);
 
   SmallString<0> SymNamesBuf;
   raw_svector_ostream SymNames(SymNamesBuf);

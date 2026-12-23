@@ -85,6 +85,7 @@ static void printArHelp(StringRef ToolName) {
     =bigarchive         -   big archive (AIX OS)
     =zos                -   zos archive (z/OS OS)
     =coff               -   coff
+    =plan9              -   plan9
   --plugin=<string>     - ignored for compatibility
   -h --help             - display this help and exit
   --output              - the directory to extract archive members to
@@ -204,6 +205,7 @@ enum Format {
   DARWIN,
   BIGARCHIVE,
   ZOSARCHIVE,
+  PLAN9,
   Unknown
 };
 }
@@ -1094,6 +1096,11 @@ static void performWriteOperation(ArchiveOperation Operation,
       fail("only the gnu format has a thin mode");
     Kind = object::Archive::K_ZOS;
     break;
+  case PLAN9:
+    if (Thin)
+      fail("only the gnu format has a thin mode");
+    Kind = object::Archive::K_PLAN9;
+    break;
   case Unknown:
     llvm_unreachable("");
   }
@@ -1413,6 +1420,7 @@ static int ar_main(int argc, char **argv) {
                        .Case("bigarchive", BIGARCHIVE)
                        .Case("coff", COFF)
                        .Case("zos", ZOSARCHIVE)
+                       .Case("plan9", PLAN9)
                        .Default(Unknown);
       if (FormatType == Unknown)
         fail(std::string("Invalid format ") + Match);
