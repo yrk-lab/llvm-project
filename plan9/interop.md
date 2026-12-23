@@ -1,12 +1,48 @@
 # Mixing clang with 6c and 6l
 
-The plan for making clang's output and the system compiler's
-interchangeable on amd64: a mkfile can set CC=clang for some files, link
-with 6l, and use the system's own libraries.  Nothing here is built yet.
-The facts come from reading 9front's 6c, 6l and ar sources.
+On amd64 clang can stand in for 6c: it writes .6 files that 6l links with
+6c's own and with the system's libraries.
+
+    clang --target=x86_64-unknown-plan9-kencc -O2 -c -o x.6 x.c
+    6l -o x x.6 y.6
+
+llvm-ar reads and writes Plan 9 archives of such files, and 6l, ar and
+nm read what it writes.
 
 The ELF route (ld.lld, then elf2aout, with APE built by clang) stays as
 it is, for C++ and for clang itself.  This is a second mode beside it.
+
+
+## What it accepts
+
+The system's headers and libc, and Plan 9 C: the driver passes
+-fplan9-extensions, which adds
+
+- unnamed struct members that convert: a struct, or a pointer to one, is
+  accepted where its unnamed member's type is wanted, and x.Type names
+  the member;
+- a member that hides one of the same name in an unnamed member;
+- enum constants that each keep the type of their value, so that
+  Day = (vlong)24*3600 is a vlong; the enum has the largest of them;
+- .field value in an initializer, without the equals sign;
+- hex escapes that end when the character is full: "\x7fELF".
+
+Structs are laid out as 6c does it, including bit-fields and
+#pragma pack.  #pragma lib works.
+
+
+## What differs from 6c
+
+- Arithmetic on narrow unsigned types.  6c keeps them unsigned: a uchar
+  plus a short is a uint.  clang follows the C standard and makes it an
+  int.  A comparison or a right shift of a negative result differs.
+- Floating point enum constants are not accepted.
+- stdio.h together with libc.h is an error, because they declare perror
+  differently (gview.c and join.c in /sys/src/cmd).
+- acid shows source lines and walks the stack, but it doesn't know the
+  names of clang's parameters and local variables.
+- Data is aligned to 8 at most.  A variable declared with a larger
+  alignment is an error.
 
 
 ## What 6c does at a call
@@ -38,23 +74,25 @@ not know all the instructions clang uses.
 
 It is not needed.  6l accepts BYTE, WORD, LONG and QUAD in a function
 and copies their values out unchanged, and LONG and QUAD also accept the
-address of a symbol.  So the writer can start from the finished machine
-code in clang's ELF object:
+address of a symbol.  So elf2obj starts from the finished machine code
+in clang's ELF object:
 
 - Code becomes BYTE to QUAD.
 - A call to a symbol becomes a real CALL, which is always 5 bytes in 6l,
   the same as in the ELF object, so offsets inside a function hold.
+- The instruction that makes the frame is left to 6l, which gets the
+  frame's size with the TEXT.  That is how acid finds the caller.
 - A 32-bit absolute address becomes LONG $sym+off(SB).
 - Data becomes DATA and GLOBL, 8 bytes at a time.  Pointers in data and
   jump tables become DATA with the symbol's address.
 - Line numbers go on each pseudo-instruction, with HISTORY records for
-  the file names, so acid can show source lines.
+  the file names.
 
-This is a converter from ELF to .6, the counterpart of elf2aout, and the
-driver runs it after the compiler.
+The driver runs it after the compiler, as it runs elf2aout after ld.lld.
+Anything it cannot express is an error, never a guess.
 
 
-## What clang must avoid in this mode
+## What clang avoids in this mode
 
 - PC-relative data addresses: 6l has no pseudo-instruction for them.
   The x86 encoder writes the absolute form instead, which is what 6l
@@ -64,51 +102,68 @@ driver runs it after the compiler.
   move the code after it.  Tail calls are turned off.
 - 16-byte alignment: 6l aligns data to 8 at most, and SP is only
   8-aligned.  The data layout gives vectors an alignment of 8, so clang
-  uses unaligned loads.  A variable declared with a larger alignment is
-  an error in the converter.
-
+  uses unaligned loads.
 - BP as the frame pointer: it carries the first argument at every call.
   Functions that need a frame pointer (alloca, variable length arrays)
   use BX, and the backend's separate base pointer moves from BX to R12.
 
-Anything the converter cannot express is an error, never a guess.
 
+## Where it is in LLVM
 
-## Where it goes in LLVM
-
-The mode is its own triple, x86_64-unknown-plan9-6c, so the ELF route is
-untouched.  The triple selects:
+The triple x86_64-unknown-plan9-kencc (isPlan9KenCC, isTargetKenCC64)
+selects:
 
 - the data layout: vectors and the stack aligned to 8;
 - the calling convention, for calls in the source and for the ones the
-  backend makes itself, such as memmove: the first value goes in BP if
-  it is an integer and not a struct copy, everything else on the stack;
+  backend makes itself, such as memmove;
 - an empty list of preserved registers, with R14 and R15 reserved;
 - the absolute address form in the x86 encoder;
-- in clang, how structs are passed and returned, and a va_list that is
-  a pointer;
-- in the driver, the system's headers and the converter.
+- in clang, how structs are laid out, passed and returned;
+- in the driver, the language options, the system's headers, elf2obj,
+  and 6l for linking.
+
+The archive format is in llvm/lib/Object: Plan9Object.cpp takes the
+symbol names out of a .6 file.
 
 
 ## Archives
 
 6l wants an archive to begin with a member named __.SYMDEF.  For each
 symbol it holds a type letter, the member's offset as 4 little-endian
-bytes, and the name ending in a zero byte.  llvm-ar gains a Plan 9
-archive kind that writes this, taking symbol names from the .6 files.
+bytes, and the name ending in a zero byte.  llvm-ar writes this when the
+first member is a .6 file, or with --format=plan9.  Member names are cut
+to 16 characters, as ar does.
+
+llvm-ar sets the members' dates to 0 unless told otherwise.  mk looks at
+these dates for lib.a(member) targets, so use the U modifier there:
+llvm-ar rcU.
 
 
-## Steps
+## Installing
 
-1. The calling convention and data layout.  Test: functions called both
-   ways between 6c and clang code, covering narrow integers, floats,
-   structs by value, struct returns and variadic functions.
-2. The converter and the driver option.  Test: a clang object linked by
-   6l with the system libc, then one source file of a system command
-   replaced at a time.
-3. Archives.  Test: a library built by clang and llvm-ar, linked into a
-   program built by 6c, and the reverse.
-4. Line numbers.  Test: acid shows source lines in clang code.
+    cc -o bin/elf2obj plan9/elf2obj/elf2obj.c
+    mkdir -p $root/sys/include/clang/kencc
+    cp plan9/kencc/include/u.h $root/sys/include/clang/kencc
+
+elf2obj goes beside clang.  To link through clang, 6l has to be in the
+sysroot's bin or on the path.
+
+
+## Tests
+
+test/kencc holds programs to build with 6c and clang and mix:
+
+- caller.c and callee.c: every kind of argument and result, both ways;
+- layout.c: sizes, offsets, bit-fields and enum types, to compare with
+  6c's output;
+- embed.c: unnamed members;
+- dyn.c: alloca and variable length arrays;
+- crash.c: a crash below libc's qsort, for acid's stack trace.
+
+Beyond these, clang compiles 153 of the 155 single-file commands in
+/sys/src/cmd, and they link with a libc and libbio whose C members are
+clang's too.  About 40 of them were compared with the system's own and
+print the same.
 
 
 ## Not planned

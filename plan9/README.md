@@ -8,6 +8,11 @@ what those programs need at run time. The goal is a clang that runs on
 
 On Plan 9 itself the sysroot is /, and the target is the default.
 
+On amd64 there is a second mode, --target=x86_64-unknown-plan9-kencc,
+in which clang writes Plan 9 object files that 6l links with 6c's and
+with the system's own libraries.  It is described in interop.md; the
+rest of this file is about the first mode.
+
 
 ## How a program is made
 
@@ -39,12 +44,11 @@ down rather than engineered away.
 ELF objects, not Plan 9 objects. Plan 9's .6/.8/.7 objects are not
 machine code but half-assembled instructions that the Plan 9 linkers
 finish; writing them from LLVM means a new object writer per
-architecture and a new calling convention in the code generator. Nothing
-on the way to a self-hosting clang needs to link with 6c-compiled
-objects, because the C library is rebuilt by clang anyway. So objects
-are ELF and the only thing in Plan 9's own format is the final a.out.
-Mixing clang and 6c objects (the Plan 9 object and archive formats) is
-left for later.
+architecture and a new calling convention in the code generator. A
+self-hosting clang doesn't need to link with 6c-compiled objects,
+because the C library is rebuilt by clang anyway. So objects are ELF and
+the only thing in Plan 9's own format is the final a.out. The mode that
+does mix with 6c converts its ELF objects too, one at a time.
 
 lld and a converter, not an a.out writer in lld. LLVM's lld developers
 advised against a.out support in lld (2022) and suggested a separate
@@ -58,8 +62,8 @@ which APE's own headers got wrong (32-bit size_t); clang's stddef.h and
 stdint.h replace them. wchar_t is 32 bits, like Rune.
 
 The usual calling convention. Code built by clang only calls code
-built by clang, except for the kernel; so there is no Plan 9 calling
-convention in clang, and the boundary is a few small assembly files.
+built by clang, except for the kernel; so this mode doesn't use the Plan 9
+calling convention, and the boundary is a few small assembly files.
 
 Emulated TLS. amd64 Plan 9 has no user thread pointer, so
 thread_local goes through __emutls_get_address (ape/port/emutls.c).
@@ -96,6 +100,8 @@ scanf convert the format and use the byte functions.
 ## Layout
 
     elf2aout/      the ELF to a.out converter
+    elf2obj/       the ELF to .6 converter, for mixing with 6c
+    kencc/         a header for that mode
     lib/           linker scripts, one per architecture
     ape/           APE for clang:
       mkfile         builds libap.a from 9front's /sys/src/ape/lib/ap

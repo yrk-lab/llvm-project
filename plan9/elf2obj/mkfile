@@ -1,0 +1,19 @@
+MKSHELL=rc
+# elf2obj for the machine it runs on: on Linux with the host's cc,
+# on Plan 9 with clang (CC=clang, the plan9 target is its default).
+#
+#	mk [CC=cc] [BIN=dir] install
+
+CC=cc
+BIN=../../build/bin
+
+all:V:	elf2obj
+
+elf2obj:	elf2obj.c
+	$CC -O2 -o $target elf2obj.c
+
+install:V:	elf2obj
+	cp elf2obj $BIN/elf2obj
+
+clean:V:
+	rm -f elf2obj
