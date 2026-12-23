@@ -1507,7 +1507,8 @@ bool X86FrameLowering::isWin64Prologue(const MachineFunction &MF) const {
 }
 
 bool X86FrameLowering::needsDwarfCFI(const MachineFunction &MF) const {
-  return !isWin64Prologue(MF) && MF.needsFrameMoves();
+  // Plan 9 objects have no unwind tables.
+  return !STI.isTargetKenCC64() && !isWin64Prologue(MF) && MF.needsFrameMoves();
 }
 
 /// Return true if an opcode is part of the REP group of instructions
@@ -2541,7 +2542,7 @@ void X86FrameLowering::emitEpilogue(MachineFunction &MF,
   bool NeedsDwarfCFI = (!MF.getTarget().getTargetTriple().isOSDarwin() &&
                         !MF.getTarget().getTargetTriple().isOSWindows() &&
                         !MF.getTarget().getTargetTriple().isUEFI()) &&
-                       MF.needsFrameMoves();
+                       !STI.isTargetKenCC64() && MF.needsFrameMoves();
 
   Register ArgBaseReg;
   if (auto *MI = X86FI->getStackPtrSaveMI()) {
@@ -3995,7 +3996,8 @@ MachineBasicBlock::iterator X86FrameLowering::eliminateCallFramePseudoInstr(
 
     const Function &F = MF.getFunction();
     bool WindowsCFI = MF.getTarget().getMCAsmInfo().usesWindowsCFI();
-    bool DwarfCFI = !WindowsCFI && MF.needsFrameMoves();
+    bool DwarfCFI =
+        !WindowsCFI && !STI.isTargetKenCC64() && MF.needsFrameMoves();
 
     // If we have any exception handlers in this function, and we adjust
     // the SP before calls, we may need to indicate this to the unwinder
@@ -4697,7 +4699,7 @@ void X86FrameLowering::checkInterferedAccess(
     bool SpillBP) const {
   if (DefMI == KillMI)
     return;
-  // Here the call itself is what clobbers them, after the last access.
+  // Here the call itself is what clobbers them, and the restore follows it.
   if (STI.isTargetKenCC64())
     return;
   if (TRI->hasBasePointer(MF)) {
@@ -4835,8 +4837,15 @@ void X86FrameLowering::spillFPBP(MachineFunction &MF) const {
         if (FrameSetup != ME && TII.isFrameSetup(*FrameSetup) &&
             (TII.getFrameSize(*FrameSetup) ||
              TII.getFrameAdjustment(*FrameSetup))) {
+          auto Call = KillMI;
           while (!TII.isFrameInstr(*KillMI))
             --KillMI;
+          // Here the call itself clobbers them, and what the register
+          // allocator put after it may be reloads that need them: let the
+          // restore, which goes after the frame destroy, come first.
+          if (STI.isTargetKenCC64())
+            MBB.splice(std::next(MachineBasicBlock::iterator(*Call)), &MBB,
+                       MachineBasicBlock::iterator(*KillMI));
           DefMI = FrameSetup;
           MI = DefMI;
           ++MI;

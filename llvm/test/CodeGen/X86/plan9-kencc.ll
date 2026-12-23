@@ -52,3 +52,35 @@ define i32 @tail(i32 %a, i32 %b, double %c) {
   %r = tail call i32 @callee(i32 %a, i32 %b, double %c)
   ret i32 %r
 }
+
+; elf2obj drops unwind tables, so there are no directives for them.
+; CHECK-LABEL: unwind:
+; CHECK-NOT: .cfi_{{(def|adjust|offset|remember|restore)}}
+; CHECK: retq
+define i64 @unwind(i64 %n) uwtable {
+  %p = alloca [64 x i8]
+  %r = call i64 @unwind2(ptr %p, i64 %n)
+  ret i64 %r
+}
+declare i64 @unwind2(ptr, i64)
+
+; RUN: llc < %s -O0 -mtriple=x86_64-unknown-plan9-kencc -code-model=kernel | FileCheck --check-prefix=O0 %s
+
+; A function that addresses its frame through BX saves it around calls.  What
+; the register allocator reloads after a call comes after the restore too.
+; O0-LABEL: reload:
+; O0: callq two
+; O0-NEXT: addq ${{[0-9]+}}, %rsp
+; O0-NEXT: popq %rbx
+; O0: (%rbx), %rbp
+; O0: callq use
+define void @reload(i64 %n) {
+  %buf = alloca i8, i64 %n
+  %p = call ptr @make(ptr %buf)
+  %r = call i64 @two(i64 1, i64 2)
+  call void @use(ptr %p)
+  ret void
+}
+declare ptr @make(ptr)
+declare i64 @two(i64, i64)
+declare void @use(ptr)
