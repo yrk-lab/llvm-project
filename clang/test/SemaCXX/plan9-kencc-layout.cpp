@@ -1,4 +1,6 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-plan9-kencc -std=c++17 -fsyntax-only -verify %s
+// The driver asks for this, for 6c's bit-fields.
+// RUN: %clang_cc1 -triple x86_64-unknown-plan9-kencc -fms-layout-compatibility=microsoft -std=c++17 -fsyntax-only -verify %s
 
 // In C++ only extern "C" structs have 6c's layout, which rounds every size up
 // to 8 bytes; libc++'s string relies on the usual one.
@@ -30,4 +32,4 @@ typedef int Int16 __attribute__((aligned(16))); // expected-warning {{requested 
 static_assert(alignof(Int16) == 8);
 static_assert(alignof(__int128) == 8);
 struct Wide { char c; __int128 n; };
-static_assert(sizeof(Wide) == 24);
+static_assert(sizeof(Wide) == 24 && alignof(Wide) == 8);

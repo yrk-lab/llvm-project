@@ -12,6 +12,7 @@
 #include <cstring>
 #include <ctime>
 #include <limits>
+#include <memory>
 #include <new>
 #include <random>
 #include <string>
@@ -35,7 +36,53 @@ static volatile size_t huge = (size_t(1) << 32) + 16;
 // no code at all for this one's body, but it has to be there
 template <class T> T never() { __builtin_unreachable(); }
 
+// a class that points into itself has to be passed by address
+struct Inside {
+  int n;
+  int *p;
+  Inside(int n) : n(n), p(&this->n) {}
+  Inside(const Inside &o) : n(o.n), p(&n) {}
+};
+[[gnu::noinline]] static bool inside(int a, Inside x, Inside y, int b) {
+  return x.p == &x.n && y.p == &y.n && *x.p + *y.p == a + b;
+}
+
+// a va_list is one word, and va_copy copies no more
+static int twice(int n, ...) {
+  struct {
+    va_list ap;
+    uvlong guard[2];
+  } s = {{}, {1, 2}};
+  va_list ap;
+  int sum = 0;
+  va_start(ap, n);
+  va_copy(s.ap, ap);
+  for (int i = 0; i < n; i++)
+    sum += va_arg(ap, int);
+  for (int i = 0; i < n; i++)
+    sum += va_arg(s.ap, int);
+  va_end(ap);
+  return s.guard[0] == 1 && s.guard[1] == 2 ? sum : -1;
+}
+
+// malloc aligns to 8 bytes, so nothing may count on 16
+struct Big {
+  char c;
+  __int128 n[2];
+};
+
 static void language() {
+  bool big = alignof(Big) == 8;
+  for (int i = 1; i < 64; i += 8) {
+    std::unique_ptr<char[]> gap(new char[i]);
+    auto w = std::make_shared<Big>();
+    w->n[1] = i;
+    big = big && w->n[0] == 0 && w->n[1] == i;
+  }
+  check("__int128 from new", big);
+  check("va_copy", twice(3, 1, 2, 3) == 12);
+  Inside five(5);
+  check("classes by value", inside(4, five, Inside(6), 7));
   int (*volatile fn)() = zero == 0 ? made_up : never<int>;
   check("functions without code", fn() == 6);
   Image *none = nil;

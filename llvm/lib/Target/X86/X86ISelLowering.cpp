@@ -26740,10 +26740,11 @@ SDValue X86TargetLowering::LowerVAARG(SDValue Op, SelectionDAG &DAG) const {
 static SDValue LowerVACOPY(SDValue Op, const X86Subtarget &Subtarget,
                            SelectionDAG &DAG) {
   // X86-64 va_list is a struct { i32, i32, i8*, i8* }, except on Windows,
-  // where a va_list is still an i8*.
+  // where a va_list is still an i8*, as it is for 6c.
   assert(Subtarget.is64Bit() && "This code only handles 64-bit va_copy!");
-  if (Subtarget.isCallingConvWin64(
-        DAG.getMachineFunction().getFunction().getCallingConv()))
+  if (Subtarget.isTargetKenCC64() ||
+      Subtarget.isCallingConvWin64(
+          DAG.getMachineFunction().getFunction().getCallingConv()))
     // Probably a Win64 va_copy.
     return DAG.expandVACopy(Op.getNode());
 

@@ -3664,7 +3664,9 @@ namespace {
 /// What 6c does: structs are copied into the argument area and returned
 /// through a pointer that is the first argument; scalars are passed and
 /// returned as they are, with nothing said about the bits above a narrow one.
-/// The backend picks the registers and slots.
+/// The backend picks the registers and slots.  6c has no C++, whose classes
+/// with a copy constructor or destructor stay where they are and are passed
+/// by address.
 class KenCCX86_64ABIInfo : public ABIInfo {
 public:
   KenCCX86_64ABIInfo(CodeGen::CodeGenTypes &CGT) : ABIInfo(CGT) {}
@@ -3700,6 +3702,9 @@ private:
 
   ABIArgInfo classifyArgument(QualType Ty) const {
     Ty = useFirstFieldIfTransparentUnion(Ty);
+    if (getRecordArgABI(Ty, getCXXABI()) == CGCXXABI::RAA_Indirect)
+      return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace(),
+                                     /*ByVal=*/false);
     if (inMemory(Ty))
       return ABIArgInfo::getIndirect(CharUnits::fromQuantity(8),
                                      getDataLayout().getAllocaAddrSpace(),

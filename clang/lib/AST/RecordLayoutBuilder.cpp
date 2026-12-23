@@ -1972,8 +1972,11 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
           if (!Context.getTargetInfo().getTriple().isOSCygMing())
             Diag(D->getLocation(), diag::warn_npot_ms_struct);
         }
+        // Plan 9 has ms_struct for its bit-fields; there __int128 is on 8
+        // bytes.
         if (TypeSize > FieldAlign &&
-            llvm::isPowerOf2_64(TypeSize.getQuantity()))
+            llvm::isPowerOf2_64(TypeSize.getQuantity()) &&
+            !Target.isPlan9KenCC())
           FieldAlign = TypeSize;
       }
     }

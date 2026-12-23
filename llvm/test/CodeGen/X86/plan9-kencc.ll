@@ -84,3 +84,13 @@ define void @reload(i64 %n) {
 declare ptr @make(ptr)
 declare i64 @two(i64, i64)
 declare void @use(ptr)
+
+; A va_list is a pointer.
+; CHECK-LABEL: vacopy:
+; CHECK: movq (%{{[a-z0-9]+}}), %[[A:[a-z0-9]+]]
+; CHECK-NEXT: movq %[[A]], (%{{[a-z0-9]+}})
+; CHECK-NEXT: retq
+define void @vacopy(ptr %to, ptr %from) {
+  call void @llvm.va_copy(ptr %to, ptr %from)
+  ret void
+}
