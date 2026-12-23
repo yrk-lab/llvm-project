@@ -2421,6 +2421,10 @@ public:
   /// client should call lex again.
   bool HandleEndOfFile(Token &Result, bool isEndOfMacro = false);
 
+  /// Whether the declarations in this \#include'd file are implicitly in an
+  /// extern "C" block, which begins with this file.
+  bool beginsImplicitExternC(FileID FID) const;
+
   /// Callback invoked when the current TokenLexer hits the end of its
   /// token stream.
   bool HandleEndOfTokenLexer(Token &Result);

@@ -1170,6 +1170,7 @@ public:
     // 6l aligns nothing to more than 8 bytes, nor does 6c the stack.
     if (Triple.isPlan9KenCC()) {
       this->SuitableAlign = this->MaxVectorAlign = 64;
+      this->Int128Align = 64;
       this->LargeArrayMinWidth = this->LargeArrayAlign = 0;
     }
   }

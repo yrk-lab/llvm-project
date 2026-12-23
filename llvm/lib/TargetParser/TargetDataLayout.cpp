@@ -446,9 +446,9 @@ static std::string computeX86DataLayout(const Triple &TT) {
   else
     Ret += "-n8:16:32";
 
-  // 6l aligns data to 8 bytes, 6c the stack: vectors get no more.
+  // 6l aligns data to 8 bytes, 6c the stack: nothing gets more.
   if (TT.isPlan9KenCC())
-    return Ret + "-v128:64-v256:64-v512:64-S64";
+    return Ret + "-i128:64-v128:64-v256:64-v512:64-S64";
 
   // The stack is aligned to 32 bits on some ABIs and 128 bits on others.
   if ((!Is64Bit && TT.isOSWindows()) || TT.isOSIAMCU())

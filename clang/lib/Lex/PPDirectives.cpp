@@ -2811,6 +2811,26 @@ Preprocessor::ImportAction Preprocessor::HandleHeaderIncludeOrImport(
                       IsFirstIncludeOfFile))
     return {ImportAction::None};
 
+  // A C header of the system's: extern "C" { ... }, closed by HandleEndOfFile.
+  if (beginsImplicitExternC(FID)) {
+    SourceLocation Loc = SourceMgr.getLocForStartOfFile(FID);
+    auto Toks = std::make_unique<Token[]>(3);
+    for (unsigned I = 0; I != 3; ++I)
+      Toks[I].startToken();
+    Toks[0].setKind(tok::kw_extern);
+    Toks[0].setIdentifierInfo(getIdentifierInfo("extern"));
+    CreateString("extern", Toks[0], Loc, Loc);
+    Toks[0].setFlag(Token::StartOfLine);
+    Toks[1].setKind(tok::string_literal);
+    CreateString("\"C\"", Toks[1], Loc, Loc);
+    Toks[1].setFlag(Token::LeadingSpace);
+    Toks[2].setKind(tok::l_brace);
+    CreateString("{", Toks[2], Loc, Loc);
+    Toks[2].setFlag(Token::LeadingSpace);
+    EnterTokenStream(std::move(Toks), 3, /*DisableMacroExpansion=*/true,
+                     /*IsReinject=*/false);
+  }
+
   // Determine if we're switching to building a new submodule, and which one.
   // This does not apply for C++20 modules header units.
   if (ModuleToImport && !ModuleToImport->isHeaderUnit()) {

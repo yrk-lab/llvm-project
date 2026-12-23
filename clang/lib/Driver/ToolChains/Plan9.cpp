@@ -130,12 +130,14 @@ void Plan9::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
   bool StdLib = !DriverArgs.hasArg(options::OPT_nostdlibinc);
   if (getTriple().isPlan9KenCC()) {
     if (StdLib) {
-      addSystemInclude(DriverArgs, CC1Args,
-                       sysrootPath(D, "sys/include/clang/kencc"));
-      addSystemInclude(
+      // The system's headers declare C functions, and don't say so to C++.
+      addExternCSystemInclude(DriverArgs, CC1Args,
+                              sysrootPath(D, "sys/include/clang/kencc"));
+      addExternCSystemInclude(
           DriverArgs, CC1Args,
           sysrootPath(D, (Twine(getObjtype(getTriple())) + "/include").str()));
-      addSystemInclude(DriverArgs, CC1Args, sysrootPath(D, "sys/include"));
+      addExternCSystemInclude(DriverArgs, CC1Args,
+                              sysrootPath(D, "sys/include"));
     }
     if (!DriverArgs.hasArg(options::OPT_nobuiltininc))
       addSystemInclude(DriverArgs, CC1Args, concat(D.ResourceDir, "/include"));
@@ -162,12 +164,19 @@ void Plan9::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
   if (DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdincxx,
                         options::OPT_nostdlibinc))
     return;
+  // In the kencc environment libc++ is on ISO C headers of its own, over the
+  // system's libc.
+  bool KenCC = getTriple().isPlan9KenCC();
+  StringRef Dir =
+      KenCC ? "/include/clang/kencc-c++/v1" : "/include/clang/c++/v1";
   addSystemInclude(
       DriverArgs, CC1Args,
-      sysrootPath(D, (Twine(getObjtype(getTriple())) + "/include/clang/c++/v1")
-                         .str()));
+      sysrootPath(D, (Twine(getObjtype(getTriple())) + Dir).str()));
   addSystemInclude(DriverArgs, CC1Args,
-                   sysrootPath(D, "sys/include/clang/c++/v1"));
+                   sysrootPath(D, (Twine("sys") + Dir).str()));
+  if (KenCC)
+    addSystemInclude(DriverArgs, CC1Args,
+                     sysrootPath(D, "sys/include/clang/kencc-c++/c"));
 }
 
 void Plan9::AddCXXStdlibLibArgs(const ArgList &Args,
@@ -222,9 +231,13 @@ static void constructKenCCLink(Compilation &C, const JobAction &JA,
     if (II.isFilename())
       CmdArgs.push_back(II.getFilename());
 
-  std::string Path = sysrootPath(TC.getDriver(), "bin/6l");
+  // c++l (plan9/cxx) runs 6l, with the constructors and libc++.
+  bool CXX = TC.getDriver().CCCIsCXX() &&
+             !Args.hasArg(options::OPT_nostdlib, options::OPT_nostdlibxx);
+  std::string Path =
+      sysrootPath(TC.getDriver(), CXX ? "rc/bin/c++l" : "bin/6l");
   if (!TC.getVFS().exists(Path))
-    Path = TC.GetProgramPath("6l");
+    Path = TC.GetProgramPath(CXX ? "c++l" : "6l");
   C.addCommand(std::make_unique<Command>(JA, T, ResponseFileSupport::None(),
                                          Args.MakeArgString(Path), CmdArgs,
                                          Inputs, Output));

@@ -680,6 +680,18 @@ bool Sema::findPlan9UnnamedMember(const RecordDecl *RD, QualType T,
   return false;
 }
 
+bool Sema::isPlan9PointeeConversion(QualType From, QualType To,
+                                    SmallVectorImpl<FieldDecl *> &Path) {
+  if (!getLangOpts().Plan9Extensions || !getLangOpts().CPlusPlus ||
+      !From->isRecordType() || !To->isRecordType() ||
+      Context.hasSameUnqualifiedType(From, To))
+    return false;
+  const RecordDecl *RD = From->getAsRecordDecl()->getDefinition();
+  return RD && !RD->isDependentContext() &&
+         findPlan9UnnamedMember(
+             RD, Context.getCanonicalType(To).getUnqualifiedType(), Path);
+}
+
 /// The name of a type, for the unnamed member of that type.
 static void lookupPlan9UnnamedMember(Sema &S, LookupResult &R, QualType RTy) {
   const RecordDecl *RD = RTy->getAsRecordDecl();

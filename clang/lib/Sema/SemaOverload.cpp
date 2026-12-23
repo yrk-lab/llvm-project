@@ -3148,6 +3148,14 @@ bool Sema::IsPointerConversion(Expr *From, QualType FromType, QualType ToType,
     return true;
   }
 
+  // Plan 9 C: a pointer to a struct converts to one to an unnamed member.
+  if (SmallVector<FieldDecl *, 4> Path;
+      isPlan9PointeeConversion(FromPointeeType, ToPointeeType, Path)) {
+    ConvertedType = BuildSimilarlyQualifiedPointerType(
+        FromTypePtr, ToPointeeType, ToType, Context);
+    return true;
+  }
+
   // C++ [conv.ptr]p3:
   //
   //   An rvalue of type "pointer to cv D," where D is a class type,

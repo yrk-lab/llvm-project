@@ -573,6 +573,9 @@ unsigned Decl::getMaxAlignment() const {
     if (!I->isAlignmentErrorDependent())
       Align = std::max(Align, I->getAlignment(Ctx));
   }
+  // 6l aligns nothing to more than 8 bytes (Sema warns).
+  if (Ctx.getTargetInfo().getTriple().isPlan9KenCC())
+    Align = std::min(Align, 64u);
   return Align;
 }
 

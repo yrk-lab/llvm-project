@@ -3471,6 +3471,9 @@ def err_alignas_mismatch : Error<
   "redeclaration has different alignment requirement (%1 vs %0)">;
 def err_alignas_underaligned : Error<
   "requested alignment is less than minimum alignment of %1 for type %0">;
+def warn_plan9_alignment : Warning<
+  "requested alignment of %0 bytes is reduced to 8, the most that Plan 9's "
+  "linker gives">, InGroup<IgnoredAttributes>;
 def warn_aligned_attr_underaligned : Warning<err_alignas_underaligned.Summary>,
   InGroup<IgnoredAttributes>;
 def err_attribute_sizeless_type : Error<

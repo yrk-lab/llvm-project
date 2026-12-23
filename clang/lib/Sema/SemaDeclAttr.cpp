@@ -4871,6 +4871,9 @@ void Sema::AddAlignedAttr(Decl *D, const AttributeCommonInfo &CI, Expr *E,
   }
 
   uint64_t AlignVal = Alignment.getZExtValue();
+  if (AlignVal > 8 && Context.getTargetInfo().getTriple().isPlan9KenCC())
+    Diag(AttrLoc, diag::warn_plan9_alignment)
+        << static_cast<unsigned>(AlignVal) << E->getSourceRange();
   // C++11 [dcl.align]p2:
   //   -- if the constant expression evaluates to zero, the alignment
   //      specifier shall have no effect

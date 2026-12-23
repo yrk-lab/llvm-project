@@ -1305,6 +1305,14 @@ ItaniumRecordLayoutBuilder::LayoutBase(const BaseSubobjectInfo *Base) {
   return Offset;
 }
 
+/// Whether D is laid out as Plan 9's C compiler does it. In C++ that is what
+/// extern "C" is for; everything else has the layout that C++ code expects.
+static bool isKenCCRecord(const ASTContext &Context, const Decl *D) {
+  return Context.getTargetInfo().getTriple().isPlan9KenCC() &&
+         (!Context.getLangOpts().CPlusPlus ||
+          D->getDeclContext()->isExternCContext());
+}
+
 void ItaniumRecordLayoutBuilder::InitializeLayout(const Decl *D) {
   if (const RecordDecl *RD = dyn_cast<RecordDecl>(D)) {
     IsUnion = RD->isUnion();
@@ -1343,7 +1351,7 @@ void ItaniumRecordLayoutBuilder::InitializeLayout(const Decl *D) {
 
   // 6c rounds the size of every struct and union to 8 bytes, or to what
   // #pragma pack says.
-  if (Context.getTargetInfo().getTriple().isPlan9KenCC() && !Packed)
+  if (isKenCCRecord(Context, D) && !Packed)
     UpdateAlignment(MaxFieldAlignment.isZero() ? CharUnits::fromQuantity(8)
                                                : MaxFieldAlignment);
 
@@ -1925,7 +1933,7 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
     }
 
     // 6c puts a struct member on 8 bytes whatever is in it.
-    if (Target.isPlan9KenCC() &&
+    if (isKenCCRecord(Context, D->getParent()) &&
         Context.getBaseElementType(D->getType())->isRecordType())
       FieldAlign = std::max(FieldAlign, CharUnits::fromQuantity(8));
 

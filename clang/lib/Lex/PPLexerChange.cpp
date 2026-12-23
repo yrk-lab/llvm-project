@@ -13,6 +13,7 @@
 
 #include "clang/Basic/FileManager.h"
 #include "clang/Basic/SourceManager.h"
+#include "clang/Basic/TargetInfo.h"
 #include "clang/Lex/HeaderSearch.h"
 #include "clang/Lex/LexDiagnostic.h"
 #include "clang/Lex/MacroInfo.h"
@@ -317,6 +318,17 @@ void Preprocessor::diagnoseMissingHeaderInUmbrellaDir(const Module &Mod) {
   }
 }
 
+bool Preprocessor::beginsImplicitExternC(FileID FID) const {
+  // Plan 9's headers declare C functions and don't know C++.
+  if (!getLangOpts().CPlusPlus || !getTargetInfo().getTriple().isPlan9KenCC())
+    return false;
+  SourceLocation IncludeLoc = SourceMgr.getIncludeLoc(FID);
+  return IncludeLoc.isValid() &&
+         SourceMgr.getFileCharacteristic(SourceMgr.getLocForStartOfFile(FID)) ==
+             SrcMgr::C_ExternCSystem &&
+         SourceMgr.getFileCharacteristic(IncludeLoc) != SrcMgr::C_ExternCSystem;
+}
+
 /// HandleEndOfFile - This callback is invoked when the lexer hits the end of
 /// the current file.  This either returns the EOF token or pops a level off
 /// the include stack and keeps going.
@@ -489,7 +501,17 @@ bool Preprocessor::HandleEndOfFile(Token &Result, bool isEndOfMacro) {
       FoundPCHThroughHeader = true;
 
     // We're done with the #included file.
+    bool EndsExternC = ExitedFID.isValid() && beginsImplicitExternC(ExitedFID);
     RemoveTopOfLexerStack();
+    if (EndsExternC) {
+      Token Brace;
+      Brace.startToken();
+      Brace.setKind(tok::r_brace);
+      SourceLocation Loc = SourceMgr.getLocForEndOfFile(ExitedFID);
+      CreateString("}", Brace, Loc, Loc);
+      Brace.setFlag(Token::StartOfLine);
+      EnterToken(Brace, /*IsReinject=*/false);
+    }
 
     // Propagate info about start-of-line/leading white-space/etc.
     PropagateLineStartLeadingSpaceInfo(Result);

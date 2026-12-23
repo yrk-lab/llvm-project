@@ -9639,6 +9639,23 @@ static AssignConvertType checkObjCPointerTypesForAssignment(Sema &S,
   return AssignConvertType::IncompatiblePointer;
 }
 
+ExprResult Sema::BuildPlan9UnnamedMemberExpr(Expr *From, bool IsPtr,
+                                             ArrayRef<FieldDecl *> Path) {
+  SourceLocation Loc = From->getExprLoc();
+  ExprResult E = From;
+  bool IsArrow = IsPtr;
+  for (FieldDecl *FD : Path) {
+    E = BuildFieldReferenceExpr(E.get(), IsArrow, Loc, CXXScopeSpec(), FD,
+                                DeclAccessPair::make(FD, AS_public),
+                                DeclarationNameInfo(FD->getDeclName(), Loc));
+    if (E.isInvalid())
+      return ExprError();
+    IsArrow = false;
+  }
+  return IsPtr ? CreateBuiltinUnaryOp(Loc, UO_AddrOf, E.get())
+               : DefaultLvalueConversion(E.get());
+}
+
 AssignConvertType Sema::CheckAssignmentConstraints(SourceLocation Loc,
                                                    QualType LHSType,
                                                    QualType RHSType) {
@@ -9707,20 +9724,7 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
         !Context.hasSameUnqualifiedType(To, From) &&
         findPlan9UnnamedMember(From->getAsRecordDecl(), To, Path)) {
       if (ConvertRHS) {
-        SourceLocation Loc = RHS.get()->getExprLoc();
-        ExprResult E = RHS;
-        bool IsArrow = IsPtr;
-        for (FieldDecl *FD : Path) {
-          E = BuildFieldReferenceExpr(
-              E.get(), IsArrow, Loc, CXXScopeSpec(), FD,
-              DeclAccessPair::make(FD, AS_public),
-              DeclarationNameInfo(FD->getDeclName(), Loc));
-          if (E.isInvalid())
-            return AssignConvertType::Incompatible;
-          IsArrow = false;
-        }
-        E = IsPtr ? CreateBuiltinUnaryOp(Loc, UO_AddrOf, E.get())
-                  : DefaultLvalueConversion(E.get());
+        ExprResult E = BuildPlan9UnnamedMemberExpr(RHS.get(), IsPtr, Path);
         if (E.isInvalid())
           return AssignConvertType::Incompatible;
         RHS = E;

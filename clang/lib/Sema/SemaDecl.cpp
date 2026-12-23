@@ -5376,7 +5376,13 @@ Decl *Sema::ParsedFreeStandingDeclSpec(Scope *S, AccessSpecifier AS,
   //
   // This rule also existed in C89 and C99; the grammar for struct-declaration
   // did not permit a struct-declaration without a struct-declarator-list.
-  if (!getLangOpts().CPlusPlus && CurContext->isRecord() &&
+  //
+  // Plan 9's headers have them in C++ too, by the name of a typedef.
+  const bool Plan9CXX =
+      getLangOpts().CPlusPlus && getLangOpts().Plan9Extensions &&
+      CurContext->isExternCContext() &&
+      DS.getTypeSpecType() == DeclSpec::TST_typename && !DS.isFriendSpecified();
+  if ((!getLangOpts().CPlusPlus || Plan9CXX) && CurContext->isRecord() &&
       DS.getStorageClassSpec() == DeclSpec::SCS_unspecified) {
     // Check for Microsoft C extension: anonymous struct/union member.
     // Handle 2 kinds of anonymous struct/union:
@@ -5392,7 +5398,8 @@ Decl *Sema::ParsedFreeStandingDeclSpec(Scope *S, AccessSpecifier AS,
       if (Record && getLangOpts().MSAnonymousStructs) {
         Diag(DS.getBeginLoc(), diag::ext_ms_anonymous_record)
             << Record->isUnion() << DS.getSourceRange();
-        return BuildMicrosoftCAnonymousStruct(S, DS, Record);
+        return BuildMicrosoftCAnonymousStruct(S, DS, Record,
+                                              Plan9CXX ? AS : AS_none);
       }
 
       DeclaresAnything = false;
@@ -6003,7 +6010,8 @@ Decl *Sema::BuildAnonymousStructOrUnion(Scope *S, DeclSpec &DS,
 }
 
 Decl *Sema::BuildMicrosoftCAnonymousStruct(Scope *S, DeclSpec &DS,
-                                           RecordDecl *Record) {
+                                           RecordDecl *Record,
+                                           AccessSpecifier AS) {
   assert(Record && "expected a record!");
 
   // Mock up a declarator.
@@ -6021,6 +6029,7 @@ Decl *Sema::BuildMicrosoftCAnonymousStruct(Scope *S, DeclSpec &DS,
                         /*BitWidth=*/nullptr, /*Mutable=*/false,
                         /*InitStyle=*/ICIS_NoInit);
   Anon->setImplicit();
+  Anon->setAccess(AS);
 
   // Add the anonymous struct object to the current context.
   CurContext->addDecl(Anon);
@@ -6035,7 +6044,7 @@ Decl *Sema::BuildMicrosoftCAnonymousStruct(Scope *S, DeclSpec &DS,
   if (RequireCompleteSizedType(Anon->getLocation(), RecTy,
                                diag::err_field_incomplete_or_sizeless) ||
       InjectAnonymousStructOrUnionMembers(
-          *this, S, CurContext, RecordDef, AS_none,
+          *this, S, CurContext, RecordDef, AS,
           StorageClassSpecToVarDeclStorageClass(DS), Chain)) {
     Anon->setInvalidDecl();
     ParentDecl->setInvalidDecl();

@@ -4345,7 +4345,7 @@ public:
   ///   var.a = 3;
   /// }
   Decl *BuildMicrosoftCAnonymousStruct(Scope *S, DeclSpec &DS,
-                                       RecordDecl *Record);
+                                       RecordDecl *Record, AccessSpecifier AS);
 
   /// Given a non-tag type declaration, returns an enum useful for indicating
   /// what kind of non-tag type this is.
@@ -9077,6 +9077,16 @@ public:
   /// in another unnamed member. Path is the way to it.
   bool findPlan9UnnamedMember(const RecordDecl *RD, QualType T,
                               SmallVectorImpl<FieldDecl *> &Path);
+
+  /// The unnamed member at the end of Path, or a pointer to it if From is a
+  /// pointer.
+  ExprResult BuildPlan9UnnamedMemberExpr(Expr *From, bool IsPtr,
+                                         ArrayRef<FieldDecl *> Path);
+
+  /// Whether a pointer to From converts to a pointer to To because From has an
+  /// unnamed member of that type (C++ with Plan 9's extensions).
+  bool isPlan9PointeeConversion(QualType From, QualType To,
+                                SmallVectorImpl<FieldDecl *> &Path);
 
   /// Perform conversions on the LHS of a member access expression.
   ExprResult PerformMemberExprBaseConversion(Expr *Base, bool IsArrow);

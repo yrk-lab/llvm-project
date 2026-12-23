@@ -5047,6 +5047,17 @@ Sema::PerformImplicitConversion(Expr *From, QualType ToType,
 
   case ICK_Writeback_Conversion:
   case ICK_Pointer_Conversion: {
+    if (From->getType()->isPointerType() && ToType->isPointerType()) {
+      SmallVector<FieldDecl *, 4> Path;
+      if (isPlan9PointeeConversion(From->getType()->getPointeeType(),
+                                   ToType->getPointeeType(), Path)) {
+        ExprResult E = BuildPlan9UnnamedMemberExpr(From, /*IsPtr=*/true, Path);
+        if (E.isInvalid())
+          return ExprError();
+        From = E.get();
+        break;
+      }
+    }
     if (SCS.IncompatibleObjC && Action != AssignmentAction::Casting) {
       // Diagnose incompatible Objective-C conversions
       if (Action == AssignmentAction::Initializing ||
