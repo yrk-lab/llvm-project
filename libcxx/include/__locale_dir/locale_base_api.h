@@ -126,6 +126,8 @@
 #    include <__locale_dir/support/linux.h>
 #  elif _LIBCPP_LIBC_NEWLIB
 #    include <__locale_dir/support/newlib.h>
+#  elif defined(__plan9__)
+#    include <__locale_dir/support/plan9.h>
 #  elif defined(_AIX)
 #    include <__locale_dir/support/aix.h>
 #  else
