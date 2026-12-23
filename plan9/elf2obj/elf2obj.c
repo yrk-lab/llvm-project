@@ -21,6 +21,7 @@
  *
  * Plain C over stdio, as elf2aout.
  */
+#define _POSIX_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

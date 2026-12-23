@@ -9,6 +9,12 @@ On amd64 clang can stand in for 6c: it writes .6 files that 6l links with
 llvm-ar reads and writes Plan 9 archives of such files, and 6l, ar and
 nm read what it writes.
 
+In a mkfile only CC changes, here on 9front itself:
+
+    mk 'CC=clang --target=x86_64-unknown-plan9-kencc -c -O2' all
+
+6c's options in CFLAGS (-FTVw, -p) are accepted and do nothing.
+
 The ELF route (ld.lld, then elf2aout, with APE built by clang) stays as
 it is, for C++ and for clang itself.  This is a second mode beside it.
 
@@ -162,8 +168,10 @@ test/kencc holds programs to build with 6c and clang and mix:
 
 Beyond these, clang compiles 153 of the 155 single-file commands in
 /sys/src/cmd, and they link with a libc and libbio whose C members are
-clang's too.  About 40 of them were compared with the system's own and
-print the same.
+clang's too.  36 of them were compared with the system's own; all
+print the same but ar, which ends a 16-character name with whatever
+follows it on the stack.  clang running on 9front builds grep, diff,
+gzip, bzip2, mk and rc through their own mkfiles.
 
 
 ## Not planned
