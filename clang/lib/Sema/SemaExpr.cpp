@@ -9711,10 +9711,10 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
         ExprResult E = RHS;
         bool IsArrow = IsPtr;
         for (FieldDecl *FD : Path) {
-          E = BuildFieldReferenceExpr(E.get(), IsArrow, Loc, CXXScopeSpec(), FD,
-                                      DeclAccessPair::make(FD, AS_public),
-                                      DeclarationNameInfo(FD->getDeclName(),
-                                                          Loc));
+          E = BuildFieldReferenceExpr(
+              E.get(), IsArrow, Loc, CXXScopeSpec(), FD,
+              DeclAccessPair::make(FD, AS_public),
+              DeclarationNameInfo(FD->getDeclName(), Loc));
           if (E.isInvalid())
             return AssignConvertType::Incompatible;
           IsArrow = false;

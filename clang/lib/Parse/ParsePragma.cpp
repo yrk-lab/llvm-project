@@ -2237,8 +2237,8 @@ void PragmaPackHandler::HandlePragma(Preprocessor &PP,
   Alignment.startToken();
 
   // The Plan 9 compilers' "#pragma pack on", "off", or a number.
-  const bool Plan9 = PP.getTargetInfo().getTriple().isPlan9KenCC() &&
-                     Tok.isNot(tok::l_paren);
+  const bool Plan9 =
+      PP.getTargetInfo().getTriple().isPlan9KenCC() && Tok.isNot(tok::l_paren);
   if (Tok.isNot(tok::l_paren) && !Plan9) {
     PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_lparen) << "pack";
     return;

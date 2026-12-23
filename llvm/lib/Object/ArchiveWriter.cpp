@@ -1180,13 +1180,12 @@ Expected<std::string> computeArchiveRelativePath(StringRef From, StringRef To) {
 static Error writePlan9Archive(raw_ostream &Out,
                                ArrayRef<NewArchiveMember> NewMembers,
                                bool WriteSymtab, bool Deterministic) {
-  auto PrintHeader = [&](StringRef Name,
-                         sys::TimePoint<std::chrono::seconds> ModTime,
-                         unsigned UID, unsigned GID, unsigned Perms,
-                         uint64_t Size) {
-    printWithSpacePadding(Out, Name.take_front(16), 16);
-    printRestOfMemberHeader(Out, ModTime, UID, GID, Perms, Size);
-  };
+  auto PrintHeader =
+      [&](StringRef Name, sys::TimePoint<std::chrono::seconds> ModTime,
+          unsigned UID, unsigned GID, unsigned Perms, uint64_t Size) {
+        printWithSpacePadding(Out, Name.take_front(16), 16);
+        printRestOfMemberHeader(Out, ModTime, UID, GID, Perms, Size);
+      };
   const uint64_t HeaderSize = 60;
 
   std::vector<std::vector<object::Plan9Symbol>> Syms(NewMembers.size());

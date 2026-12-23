@@ -6715,6 +6715,10 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
     const char *Suffix =
         types::getTypeTempSuffix(JA.getType(), IsCLMode() || IsDXCMode());
     assert(Suffix && "All types used for output should have a suffix.");
+    // Plan 9 names objects after the architecture.
+    if (JA.getType() == types::TY_Object &&
+        C.getDefaultToolChain().getTriple().isPlan9KenCC())
+      Suffix = "6";
 
     std::string::size_type End = std::string::npos;
     if (!types::appendSuffixForType(JA.getType()))

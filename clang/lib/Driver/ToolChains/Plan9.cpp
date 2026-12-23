@@ -99,7 +99,8 @@ void Plan9::addClangTargetOptions(const ArgList &DriverArgs,
   // any object, bit-fields in units of an int, and library functions that
   // differ from ISO C's.
   for (const char *A :
-       {"-fplan9-extensions", "-fcommon", "-fwrapv", "-fms-layout-compatibility=microsoft", "-relaxed-aliasing",
+       {"-fplan9-extensions", "-fcommon", "-fwrapv",
+        "-fms-layout-compatibility=microsoft", "-relaxed-aliasing",
         "-fno-builtin", "-fno-delete-null-pointer-checks",
         "-Wno-unknown-pragmas", "-Wno-microsoft-anon-tag",
         "-Wno-incompatible-library-redeclaration", "-Wno-main-return-type",
@@ -185,8 +186,8 @@ void tools::plan9::KenCC::ConstructJob(Compilation &C, const JobAction &JA,
     return;
   }
 
-  const char *Elf = C.addTempFile(
-      Args.MakeArgString(Twine(Output.getFilename()) + ".elf"));
+  const char *Elf =
+      C.addTempFile(Args.MakeArgString(Twine(Output.getFilename()) + ".elf"));
   InputInfo ElfOutput(types::TY_Object, Elf, Output.getBaseInput());
   Clang::ConstructJob(C, JA, ElfOutput, Inputs, Args, LinkingOutput);
 

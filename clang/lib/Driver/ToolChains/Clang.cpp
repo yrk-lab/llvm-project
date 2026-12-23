@@ -7247,7 +7247,9 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
   if (Arg *A = Args.getLastArgNoClaim(options::OPT_p)) {
-    if (!(TC.getTriple().isOSAIX() || TC.getTriple().isOSOpenBSD())) {
+    // To the Plan 9 compilers -p is the ANSI preprocessor.
+    if (!(TC.getTriple().isOSAIX() || TC.getTriple().isOSOpenBSD() ||
+          TC.getTriple().isPlan9KenCC())) {
       D.Diag(diag::err_drv_unsupported_opt_for_target)
           << A->getAsString(Args) << TripleStr;
     }

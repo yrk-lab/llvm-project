@@ -798,7 +798,8 @@ bool X86RegisterInfo::isFixedRegister(const MachineFunction &MF,
 
   // Don't use the frame pointer if it's being used.
   const X86FrameLowering &TFI = *getFrameLowering(MF);
-  if (TFI.hasFP(MF) && TRI.isSuperOrSubRegisterEq(TRI.getFrameRegister(MF), PhysReg))
+  if (TFI.hasFP(MF) &&
+      TRI.isSuperOrSubRegisterEq(TRI.getFrameRegister(MF), PhysReg))
     return true;
 
   return X86GenRegisterInfo::isFixedRegister(MF, PhysReg);
