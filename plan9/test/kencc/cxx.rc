@@ -7,9 +7,9 @@ failed=()
 cxxflags=('--target=x86_64-unknown-plan9-kencc' '-std=c++20' -Wno-writable-strings)
 if(! ~ $1 -n)
 	for(o in O0 O2)
-		for(f in init init2 mix threads compat compat2 many libthread)
+		for(f in init init2 mix threads compat compat2 many libthread except uncaught)
 			clang++ $cxxflags -$o -c -o $f.$o.6 $f.cc || exit compile
-6c mixc.c plain.c || exit compile
+6c mixc.c plain.c exceptc.c || exit compile
 
 fn fail { echo FAIL $*; failed=($failed $1) }
 # want name expected-status expected-output (as a file)
@@ -48,6 +48,13 @@ for(o in O0 O2){
 	c++l -o 6.t libthread.$o.6 && ./6.t arg >out || fail libthread
 	cat out
 	grep -s '^destroyed$' out || fail libthread destructors
+	c++l -o 6.t except.$o.6 exceptc.6 && ./6.t || fail except
+	c++l -o 6.t uncaught.$o.6
+	for(how in none noexcept thread){
+		if(./6.t `{echo $how | sed s/none//} >out >[2=1])
+			fail uncaught $how
+		grep -s 'runtime_error: nobody' out || fail uncaught $how message
+	}
 	arg=()
 	if(test -d /dev/draw)
 		arg=draw
@@ -59,7 +66,7 @@ echo 2 arg >want
 result plain plain want
 
 if(! ~ $1 -n)
-	if(clang++ $cxxflags -c noexc.cc >[2]/dev/null)
+	if(clang++ $cxxflags -fno-exceptions -c noexc.cc >[2]/dev/null)
 		fail noexc compiled
 rm -f 6.t out want t.a
 if(~ $#failed 0){

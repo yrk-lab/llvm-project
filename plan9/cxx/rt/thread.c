@@ -56,6 +56,7 @@ struct Thread
 	Dtor	*dtors;
 	int	errnum;
 	void	*key[Nkeys];
+	void	*eh[3];		/* unwind.c's Eh */
 	void	*(*fn)(void*);
 	void	*arg;
 	void	*ret;
@@ -140,6 +141,13 @@ int*
 __errno(void)
 {
 	return &self()->errnum;
+}
+
+/* for unwind.c */
+void*
+__cxx_eh(void)
+{
+	return self()->eh;
 }
 
 /* down a semaphore, waiting up to ms (<0: no end): 1, or 0 when the time ran out */

@@ -44,10 +44,10 @@ for(i in $args)
 	linked[$NF] { print substr($NF, 13, 5), ++n, $NF; linked[$NF] = 0 }
 ' | sort -n +0 -1 +1 -2 | awk '
 	$3 == "threads" { threads = 1; next }
-	$3 == "libthread" { threads = 0; next }	# it has stacks of its own
+	$3 == "libthread" { libthread = 1; threads = 0; next }	# it has stacks of its own
 	{ t[n++] = $3 }
 	END {
-		if(n == 0 && !threads)
+		if(n == 0 && !threads && !libthread)
 			exit
 		print "typedef void (*Fn)(void);"
 		for(i = 0; i < n; i++)
@@ -60,6 +60,9 @@ for(i in $args)
 			print "extern void _cxxthreadmain(void (*)(void*), void*);"
 		print "void (*_cxxrunmain)(void (*)(void*), void*) = " \
 			(threads ? "_cxxthreadmain;" : "0;")
+		if(libthread)
+			print "extern void *_cxxlibthreadeh(void);"
+		print "void *(*_cxxeh)(void) = " (libthread ? "_cxxlibthreadeh;" : "0;")
 	}
 ' >$tmp.c
 if(! test -s $tmp.c){

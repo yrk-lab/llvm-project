@@ -167,8 +167,7 @@ system's libraries:
     c++l -o prog a.6 b.6
 
 libc++ is version 23, built over the system's own libc rather than APE,
-so a program can use libdraw, libbio and libthread beside it.  There
-are no exceptions yet: throw and try are compile errors.
+so a program can use libdraw, libbio and libthread beside it.
 
 What is where, in plan9/cxx:
 
@@ -183,6 +182,7 @@ What is where, in plan9/cxx:
 - rt has the rest of the C library that ISO C and POSIX have and libc
   lacks: stdio, threads, time, wide characters, locale.  It comes from
   edg9, a port of another C++ front end.
+- rt/unwind.c throws exceptions; libc++abi decides who catches them.
 - include has the C headers for these.  The system's headers are searched
   after them.
 
@@ -217,6 +217,26 @@ with threadmain, main stays where it is; libthread starts the threads, and
 creating a std::thread fails.  errno and thread_local variables are then
 shared by all of them.
 
+Exceptions are LLVM's setjmp ones (-fsjlj-exceptions), as a .6 has no
+place for tables of where each function saves what.  A function that
+catches or has something to destroy links a record of itself into a list
+when it starts, and unlinks it at the end; a throw goes through the list and
+jumps.  So:
+
+- An exception passes through 6c's functions, such as qsort, and C's.
+- A try costs a little even when nothing is thrown, and so does an object
+  with a destructor.  -fno-exceptions avoids it; exceptions pass through
+  functions compiled that way without destroying their objects.
+- libc's longjmp must not leave such a function, as the list would then
+  have its record still.
+- Each thread has a list, libthread's too, so threads may switch inside
+  try and catch.
+- An exception that nothing catches ends in abort, which here stops all of
+  the program's processes, not only the one that threw it.
+
+A class with a copy constructor or a destructor is passed by address, and
+other structs are copied, as 6c does.
+
 plan9/build-kencc-cxx.sh cross builds and installs all of it:
 
     plan9/build-kencc-cxx.sh $root build/bin build-kencc-cxx
@@ -240,7 +260,10 @@ test/kencc holds programs to build with 6c and clang and mix:
 - libthread.cc: C++ in a libthread program;
 - many.cc: more static objects than atexit has room for;
 - plain.c: a C program linked with c++l;
-- noexc.cc: must not compile;
+- except.cc and exceptc.c: exceptions, through 6c's functions and from
+  many threads;
+- uncaught.cc: must end in std::terminate;
+- noexc.cc: must not compile with -fno-exceptions;
 - init.cc and init2.cc: constructors and destructors, and their order.
 
 cxx.rc builds, links and runs the C++ ones on 9front and says which fail.

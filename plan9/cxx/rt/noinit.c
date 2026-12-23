@@ -4,3 +4,4 @@
 
 void	(**_cxxinit[1])(void);
 void	(*_cxxrunmain)(void (*)(void*), void*);
+void	*(*_cxxeh)(void);

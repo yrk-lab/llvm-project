@@ -7,7 +7,7 @@
 #
 # root: the 9front tree (sysroot); bindir: clang, elf2obj and llvm-ar;
 # builddir: where to build.  libc++, libc++abi and the C runtime under
-# them (cxx/rt) become one library.  No exceptions.
+# them (cxx/rt) become one library.
 set -e
 root=$1
 bin=$2
@@ -29,7 +29,7 @@ cmake -G Ninja -S "$src/runtimes" -B "$build" \
 	-DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" \
 	-DLIBCXX_ENABLE_SHARED=OFF -DLIBCXXABI_ENABLE_SHARED=OFF \
 	-DLIBCXX_ENABLE_STATIC=ON -DLIBCXXABI_ENABLE_STATIC=ON \
-	-DLIBCXX_ENABLE_EXCEPTIONS=OFF -DLIBCXXABI_ENABLE_EXCEPTIONS=OFF \
+	-DLIBCXX_ENABLE_EXCEPTIONS=ON -DLIBCXXABI_ENABLE_EXCEPTIONS=ON \
 	-DLIBCXX_ENABLE_WIDE_CHARACTERS=ON \
 	-DLIBCXX_ENABLE_FILESYSTEM=ON \
 	-DLIBCXX_ENABLE_RANDOM_DEVICE=ON \
@@ -45,6 +45,10 @@ cmake -G Ninja -S "$src/runtimes" -B "$build" \
 	-DLIBCXX_INSTALL_INCLUDE_DIR="$inc/v1" \
 	-DLIBCXX_INSTALL_INCLUDE_TARGET_DIR="$root/$objtype/include/clang/kencc-c++/v1" \
 	-DCMAKE_INSTALL_PREFIX="$build/install"
+# ninja doesn't know that a new compiler makes new objects
+if [ -f "$lib/libc++.a" ] && [ "$bin/clang" -nt "$lib/libc++.a" ]; then
+	ninja -C "$build" -t clean
+fi
 ninja -C "$build" -k 0 ${jobs:+-j $jobs} cxx cxxabi
 ninja -C "$build" install-cxx-headers install-cxxabi-headers
 
@@ -52,6 +56,7 @@ cc="$bin/clang --target=x86_64-unknown-plan9-kencc --sysroot=$root -O2"
 for f in "$src"/plan9/cxx/rt/*.c; do
 	o=$build/rt/$(basename "$f" .c).6
 	case $f in
+	*/libthread.c)	$cc -I "$root/sys/src/libthread" -c "$f" -o "$o";;
 	*/langinfo.c)	$cc -isystem "$inc/c" -c "$f" -o "$o";;
 	*)	$cc -Wno-c23-extensions -c "$f" -o "$o";;
 	esac
@@ -62,11 +67,13 @@ for f in udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
 	$cc -c "$src/compiler-rt/lib/builtins/$f.c" -o "$build/rt/$f.6"
 done
 
-# the function-local statics' guards and thread_local's destructors are cxx/rt/thread.c's
+# the function-local statics' guards and thread_local's destructors are
+# cxx/rt/thread.c's, and the threads' caught exceptions unwind.c's
 mv "$build/rt/callmain.6" "$lib/"
 mkdir -p "$root/rc/bin"
 cp "$src/plan9/cxx/c++l" "$root/rc/bin/"
 cp "$src/plan9/cxx/clang++" "$root/rc/bin/"
 rm -f "$lib/libc++.a"
 "$bin/llvm-ar" rcs "$lib/libc++.a" "$build"/rt/*.6 $(find "$build/libcxx" "$build/libcxxabi" \
-	-name '*.o' ! -name 'cxa_guard.*' ! -name 'cxa_thread_atexit.*' ! -path '*experimental*' | sort)
+	-name '*.o' ! -name 'cxa_guard.*' ! -name 'cxa_thread_atexit.*' \
+	! -name 'cxa_exception_storage.*' ! -path '*experimental*' | sort)

@@ -45,6 +45,30 @@ static void work(void *v) {
   sendp(j->c, new std::string(words.back()));
 }
 
+// Threads of one process that switch in the middle of try and catch.
+static int caught;
+static void juggle(void *v) {
+  Job *j = static_cast<Job *>(v);
+  for (int i = 0; i < 50; i++)
+    try {
+      yield();
+      try {
+        std::string s = std::to_string(j->n);
+        yield();
+        throw s;
+      } catch (std::string &s) {
+        yield();
+        if (s == std::to_string(j->n))
+          throw j->n;
+      }
+    } catch (int n) {
+      yield();
+      if (n == j->n)
+        caught++;
+    }
+  sendp(j->c, nil);
+}
+
 void threadmain(int argc, char **argv) {
   check("static constructors", constructed == 1);
   check("argv", argc == 2 && std::string(argv[1]) == "arg");
@@ -64,6 +88,17 @@ void threadmain(int argc, char **argv) {
     delete s;
   }
   check("threads and procs", len == 6 * 5 && sum == 6000);
+  for (int i = 0; i < 6; i++)
+    threadcreate(juggle, &jobs[i], 64 * 1024);
+  for (int i = 0; i < 6; i++)
+    recvp(c);
+  check("exceptions in switching threads", caught == 300);
+  caught = 0;
+  for (int i = 0; i < 6; i++)
+    proccreate(juggle, &jobs[i], 64 * 1024);
+  for (int i = 0; i < 6; i++)
+    recvp(c);
+  check("exceptions in procs", caught > 0);
   errno = 0;
   std::strtol("99999999999", nullptr, 10);
   check("errno", errno == ERANGE);
