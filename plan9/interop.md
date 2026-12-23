@@ -42,6 +42,10 @@ Structs are laid out as 6c does it, including bit-fields and
 - Arithmetic on narrow unsigned types.  6c keeps them unsigned: a uchar
   plus a short is a uint.  clang follows the C standard and makes it an
   int.  A comparison or a right shift of a negative result differs.
+- A float times a double constant.  6c rounds the constant to float and
+  multiplies in single precision; it does the same for float op= double.
+  clang follows the C standard and calculates in double, so the last bit
+  of a result can differ.
 - Floating point enum constants are not accepted.
 - acid shows source lines and walks the stack, but it doesn't know the
   names of clang's parameters and local variables.
@@ -170,6 +174,11 @@ clang's too.  36 of them were compared with the system's own; all
 print the same but ar, which ends a 16-character name with whatever
 follows it on the stack.  clang running on 9front builds grep, diff,
 gzip, bzip2, mk and rc through their own mkfiles.
+
+Larger programs were built the same way and run next to 6c's builds:
+minigl (an OpenGL subset), GLQuake and Warzone 2100, with up to 200 files,
+linked with libraries built by 6c.  Their pictures are the same, but for
+a few pixels in GLQuake that come from a float times PI/180.
 
 
 ## Not planned
