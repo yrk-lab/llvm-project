@@ -1341,6 +1341,12 @@ void ItaniumRecordLayoutBuilder::InitializeLayout(const Decl *D) {
       UpdateAlignment(Context.toCharUnitsFromBits(MaxAlign));
   }
 
+  // 6c rounds the size of every struct and union to 8 bytes, or to what
+  // #pragma pack says.
+  if (Context.getTargetInfo().getTriple().isPlan9KenCC() && !Packed)
+    UpdateAlignment(MaxFieldAlignment.isZero() ? CharUnits::fromQuantity(8)
+                                               : MaxFieldAlignment);
+
   HandledFirstNonOverlappingEmptyField =
       !Context.getTargetInfo().defaultsToAIXPowerAlignment() || IsNaturalAlign;
 
@@ -1917,6 +1923,11 @@ void ItaniumRecordLayoutBuilder::LayoutField(const FieldDecl *D,
       EffectiveFieldSize =
           std::max(Layout.getNonVirtualSize(), Layout.getDataSize());
     }
+
+    // 6c puts a struct member on 8 bytes whatever is in it.
+    if (Target.isPlan9KenCC() &&
+        Context.getBaseElementType(D->getType())->isRecordType())
+      FieldAlign = std::max(FieldAlign, CharUnits::fromQuantity(8));
 
     if (IsMsStruct) {
       // If MS bitfield layout is required, figure out what type is being

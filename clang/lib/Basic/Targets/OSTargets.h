@@ -1167,6 +1167,17 @@ public:
       this->PtrDiffType = TargetInfo::SignedLongLong;
       this->IntPtrType = TargetInfo::SignedLongLong;
     }
+    // 6l aligns nothing to more than 8 bytes, nor does 6c the stack.
+    if (Triple.isPlan9KenCC()) {
+      this->SuitableAlign = this->MaxVectorAlign = 64;
+      this->LargeArrayMinWidth = this->LargeArrayAlign = 0;
+    }
+  }
+
+  TargetInfo::BuiltinVaListKind getBuiltinVaListKind() const override {
+    if (this->getTriple().isPlan9KenCC())
+      return TargetInfo::CharPtrBuiltinVaList;
+    return Target::getBuiltinVaListKind();
   }
 };
 

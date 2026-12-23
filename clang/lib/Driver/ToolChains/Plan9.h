@@ -17,6 +17,7 @@
 #ifndef LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_PLAN9_H
 #define LLVM_CLANG_LIB_DRIVER_TOOLCHAINS_PLAN9_H
 
+#include "Clang.h"
 #include "Gnu.h"
 #include "clang/Driver/Tool.h"
 #include "clang/Driver/ToolChain.h"
@@ -25,6 +26,18 @@ namespace clang {
 namespace driver {
 namespace tools {
 namespace plan9 {
+
+/// clang for the kencc environment: its ELF object goes through elf2obj,
+/// which makes the object file of Plan 9's own compilers.
+class LLVM_LIBRARY_VISIBILITY KenCC final : public Clang {
+public:
+  KenCC(const ToolChain &TC) : Clang(TC) {}
+
+  void ConstructJob(Compilation &C, const JobAction &JA,
+                    const InputInfo &Output, const InputInfoList &Inputs,
+                    const llvm::opt::ArgList &TCArgs,
+                    const char *LinkingOutput) const override;
+};
 
 class LLVM_LIBRARY_VISIBILITY Linker final : public Tool {
 public:
@@ -55,6 +68,13 @@ public:
   /// <sysroot>/<objtype>/lib/clang: libap.a, libc++, the linker script.
   std::string getLibDir() const;
 
+  Tool *SelectTool(const JobAction &JA) const override;
+  void addClangTargetOptions(const llvm::opt::ArgList &DriverArgs,
+                             llvm::opt::ArgStringList &CC1Args, BoundArch BA,
+                             Action::OffloadKind Kind) const override;
+  UnwindTableLevel
+  getDefaultUnwindTableLevel(const llvm::opt::ArgList &Args) const override;
+
   void
   AddClangSystemIncludeArgs(const llvm::opt::ArgList &DriverArgs,
                             llvm::opt::ArgStringList &CC1Args) const override;
@@ -82,6 +102,9 @@ public:
 
 protected:
   Tool *buildLinker() const override;
+
+private:
+  mutable std::unique_ptr<Tool> KenCC;
 };
 
 } // end namespace toolchains

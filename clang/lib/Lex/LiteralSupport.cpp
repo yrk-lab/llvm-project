@@ -220,12 +220,17 @@ static unsigned ProcessCharEscape(const char *ThisTokBegin,
 
     // Hex escapes are a maximal series of hex digits.
     bool Overflow = false;
+    const char *HexBegin = ThisTokBuf;
     for (; ThisTokBuf != ThisTokEnd; ++ThisTokBuf) {
       if (Delimited && *ThisTokBuf == '}') {
         ThisTokBuf++;
         EndDelimiterFound = true;
         break;
       }
+      // Plan 9 C takes as many as fit in the character.
+      if (Features.Plan9Extensions && !Delimited &&
+          ThisTokBuf - HexBegin == CharWidth / 4)
+        break;
       int CharVal = llvm::hexDigitValue(*ThisTokBuf);
       if (CharVal == -1) {
         // Non delimited hex escape sequences stop at the first non-hex digit.

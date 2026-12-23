@@ -654,6 +654,59 @@ bool Sema::CheckQualifiedMemberReference(Expr *BaseExpr,
   return true;
 }
 
+bool Sema::findPlan9UnnamedMember(const RecordDecl *RD, QualType T,
+                                  SmallVectorImpl<FieldDecl *> &Path) {
+  RD = RD->getDefinition();
+  if (!RD)
+    return false;
+  auto Unnamed = [](const FieldDecl *FD) {
+    return !FD->getDeclName() && !FD->isBitField() &&
+           FD->getType()->isRecordType();
+  };
+  for (FieldDecl *FD : RD->fields()) {
+    if (Unnamed(FD) && Context.hasSameUnqualifiedType(FD->getType(), T)) {
+      Path.push_back(FD);
+      return true;
+    }
+  }
+  for (FieldDecl *FD : RD->fields()) {
+    if (!Unnamed(FD))
+      continue;
+    Path.push_back(FD);
+    if (findPlan9UnnamedMember(FD->getType()->getAsRecordDecl(), T, Path))
+      return true;
+    Path.pop_back();
+  }
+  return false;
+}
+
+/// The name of a type, for the unnamed member of that type.
+static void lookupPlan9UnnamedMember(Sema &S, LookupResult &R, QualType RTy) {
+  const RecordDecl *RD = RTy->getAsRecordDecl();
+  if (!RD || !R.getLookupName().isIdentifier())
+    return;
+  auto *TD = dyn_cast_or_null<TypedefNameDecl>(
+      S.LookupSingleName(S.getCurScope(), R.getLookupName(), R.getNameLoc(),
+                         Sema::LookupOrdinaryName));
+  SmallVector<FieldDecl *, 4> Path;
+  if (!TD || !S.findPlan9UnnamedMember(RD, TD->getUnderlyingType(), Path))
+    return;
+  if (Path.size() == 1) {
+    // It is the member's type that has the name.
+    R.setLookupName(DeclarationName());
+    R.addDecl(Path[0]);
+  } else {
+    NamedDecl **Chain = new (S.Context) NamedDecl *[Path.size()];
+    llvm::copy(Path, Chain);
+    auto *IFD = IndirectFieldDecl::Create(
+        S.Context, const_cast<RecordDecl *>(RD), R.getNameLoc(),
+        TD->getIdentifier(), Path.back()->getType(), {Chain, Path.size()});
+    IFD->setImplicit();
+    R.addDecl(IFD);
+  }
+  R.resolveKind();
+}
+
 static bool LookupMemberExprInRecord(Sema &SemaRef, LookupResult &R,
                                      Expr *BaseExpr, QualType RTy,
                                      SourceLocation OpLoc, bool IsArrow,
@@ -675,6 +728,8 @@ static bool LookupMemberExprInRecord(Sema &SemaRef, LookupResult &R,
                                       /*EnteringContext=*/false, TemplateKWLoc);
 
   SemaRef.LookupParsedName(R, /*S=*/nullptr, &SS, ObjectType);
+  if (R.empty() && SemaRef.getLangOpts().Plan9Extensions)
+    lookupPlan9UnnamedMember(SemaRef, R, RTy);
   return false;
 }
 

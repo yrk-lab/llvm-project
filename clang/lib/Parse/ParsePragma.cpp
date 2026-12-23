@@ -240,6 +240,17 @@ private:
   bool SeenCopyrightInTU = false; // TU-scoped
 };
 
+/// Plan 9's "\#pragma lib "libc.a"": the linker loads that library.
+struct PragmaPlan9LibHandler : public PragmaHandler {
+  PragmaPlan9LibHandler(Sema &Actions)
+      : PragmaHandler("lib"), Actions(Actions) {}
+  void HandlePragma(Preprocessor &PP, PragmaIntroducer Introducer,
+                    Token &FirstToken) override;
+
+private:
+  Sema &Actions;
+};
+
 struct PragmaDetectMismatchHandler : public PragmaHandler {
   PragmaDetectMismatchHandler(Sema &Actions)
     : PragmaHandler("detect_mismatch"), Actions(Actions) {}
@@ -486,6 +497,10 @@ void Parser::initializePragmaHandlers() {
     MSCommentHandler = std::make_unique<PragmaCommentHandler>(Actions);
     PP.AddPragmaHandler(MSCommentHandler.get());
   }
+  if (getTargetInfo().getTriple().isPlan9KenCC()) {
+    Plan9LibHandler = std::make_unique<PragmaPlan9LibHandler>(Actions);
+    PP.AddPragmaHandler(Plan9LibHandler.get());
+  }
 
   FloatControlHandler = std::make_unique<PragmaFloatControlHandler>(Actions);
   PP.AddPragmaHandler(FloatControlHandler.get());
@@ -613,6 +628,10 @@ void Parser::resetPragmaHandlers() {
       getTargetInfo().getTriple().isOSAIX()) {
     PP.RemovePragmaHandler(MSCommentHandler.get());
     MSCommentHandler.reset();
+  }
+  if (Plan9LibHandler) {
+    PP.RemovePragmaHandler(Plan9LibHandler.get());
+    Plan9LibHandler.reset();
   }
 
   PP.RemovePragmaHandler("clang", PCSectionHandler.get());
@@ -2212,17 +2231,35 @@ void PragmaPackHandler::HandlePragma(Preprocessor &PP,
 
   Token Tok;
   PP.Lex(Tok);
-  if (Tok.isNot(tok::l_paren)) {
-    PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_lparen) << "pack";
-    return;
-  }
-
   Sema::PragmaMsStackAction Action = Sema::PSK_Reset;
   StringRef SlotLabel;
   Token Alignment;
   Alignment.startToken();
-  PP.Lex(Tok);
-  if (Tok.is(tok::numeric_constant)) {
+
+  // The Plan 9 compilers' "#pragma pack on", "off", or a number.
+  const bool Plan9 = PP.getTargetInfo().getTriple().isPlan9KenCC() &&
+                     Tok.isNot(tok::l_paren);
+  if (Tok.isNot(tok::l_paren) && !Plan9) {
+    PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_lparen) << "pack";
+    return;
+  }
+
+  if (!Plan9)
+    PP.Lex(Tok);
+  if (Plan9) {
+    if (Tok.is(tok::numeric_constant)) {
+      Action = Sema::PSK_Set;
+      Alignment = Tok;
+    } else if (Tok.is(tok::identifier) &&
+               (Tok.getIdentifierInfo()->isStr("on") ||
+                Tok.getIdentifierInfo()->isStr("yes"))) {
+      Action = Sema::PSK_Set;
+      Alignment = Tok;
+      Alignment.setKind(tok::numeric_constant);
+      Alignment.setLiteralData("1");
+      Alignment.setLength(1);
+    }
+  } else if (Tok.is(tok::numeric_constant)) {
     Alignment = Tok;
 
     PP.Lex(Tok);
@@ -2314,13 +2351,14 @@ void PragmaPackHandler::HandlePragma(Preprocessor &PP,
     Action = Sema::PSK_Pop;
   }
 
-  if (Tok.isNot(tok::r_paren)) {
+  if (Tok.isNot(tok::r_paren) && !Plan9) {
     PP.Diag(Tok.getLocation(), diag::warn_pragma_expected_rparen) << "pack";
     return;
   }
 
   SourceLocation RParenLoc = Tok.getLocation();
-  PP.Lex(Tok);
+  if (Tok.isNot(tok::eod))
+    PP.Lex(Tok);
   if (Tok.isNot(tok::eod)) {
     PP.Diag(Tok.getLocation(), diag::warn_pragma_extra_tokens_at_eol) << "pack";
     return;
@@ -3277,6 +3315,20 @@ void PragmaDetectMismatchHandler::HandlePragma(Preprocessor &PP,
 ///
 /// "foo" is a string, which is fully macro expanded, and permits string
 /// concatenation, embedded escape characters etc.  See MSDN for more details.
+void PragmaPlan9LibHandler::HandlePragma(Preprocessor &PP,
+                                         PragmaIntroducer Introducer,
+                                         Token &Tok) {
+  SourceLocation Loc = Tok.getLocation();
+  std::string Lib;
+  PP.Lex(Tok);
+  if (!PP.FinishLexStringLiteral(Tok, Lib, "pragma lib",
+                                 /*AllowMacroExpansion=*/false))
+    return;
+  if (Tok.isNot(tok::eod))
+    PP.Diag(Tok.getLocation(), diag::warn_pragma_extra_tokens_at_eol) << "lib";
+  Actions.ActOnPragmaMSComment(Loc, PCK_Lib, Lib);
+}
+
 void PragmaCommentHandler::HandlePragma(Preprocessor &PP,
                                         PragmaIntroducer Introducer,
                                         Token &Tok) {

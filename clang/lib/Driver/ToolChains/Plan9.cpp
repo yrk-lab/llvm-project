@@ -27,6 +27,13 @@ using namespace llvm::opt;
 //   sys/include/clang/c++/v1         libc++'s headers
 //   <objtype>/include/clang/c++/v1   libc++'s __config_site
 //   <objtype>/lib/clang              plan9.ld, libap.a, libc++.a, ...
+//
+// The kencc environment is for mixing with the system's own compilers: C
+// in Plan 9's dialect, with the system's headers and libraries.
+//
+//   sys/include/clang/kencc          headers clang needs changed
+//   <objtype>/include, sys/include   the system's
+//   <objtype>/bin/6l                 the linker
 
 StringRef Plan9::getObjtype(const llvm::Triple &T) {
   switch (T.getArch()) {
@@ -63,6 +70,56 @@ Plan9::Plan9(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
 
 Tool *Plan9::buildLinker() const { return new tools::plan9::Linker(*this); }
 
+Tool *Plan9::SelectTool(const JobAction &JA) const {
+  if (!getTriple().isPlan9KenCC() || !getDriver().ShouldUseClangCompiler(JA))
+    return Generic_ELF::SelectTool(JA);
+  if (!KenCC)
+    KenCC.reset(new tools::plan9::KenCC(*this));
+  return KenCC.get();
+}
+
+ToolChain::UnwindTableLevel
+Plan9::getDefaultUnwindTableLevel(const ArgList &Args) const {
+  // Nothing on Plan 9 reads them, and 6l has no place for them.
+  if (getTriple().isPlan9KenCC())
+    return UnwindTableLevel::None;
+  return Generic_ELF::getDefaultUnwindTableLevel(Args);
+}
+
+void Plan9::addClangTargetOptions(const ArgList &DriverArgs,
+                                  ArgStringList &CC1Args, BoundArch BA,
+                                  Action::OffloadKind Kind) const {
+  if (!getTriple().isPlan9KenCC()) {
+    Generic_ELF::addClangTargetOptions(DriverArgs, CC1Args, BA, Kind);
+    return;
+  }
+
+  // The language as 6c has it: unnamed structure members, tentative
+  // definitions shared between files, wrapping integers, any pointer to
+  // any object, bit-fields in units of an int, and library functions that
+  // differ from ISO C's.
+  for (const char *A :
+       {"-fplan9-extensions", "-fcommon", "-fwrapv", "-fms-layout-compatibility=microsoft", "-relaxed-aliasing",
+        "-fno-builtin", "-fno-delete-null-pointer-checks",
+        "-Wno-unknown-pragmas", "-Wno-microsoft-anon-tag",
+        "-Wno-incompatible-library-redeclaration", "-Wno-main-return-type",
+        "-Wno-error=implicit-int", "-Wno-error=implicit-function-declaration",
+        "-Wno-error=incompatible-pointer-types",
+        "-Wno-error=incompatible-function-pointer-types"})
+    CC1Args.push_back(A);
+  // Line numbers always, as 6c, in the version of DWARF elf2obj reads.
+  CC1Args.push_back("-debug-info-kind=line-tables-only");
+  CC1Args.push_back("-dwarf-version=4");
+  // elf2obj makes a TEXT or GLOBL of each section.
+  CC1Args.push_back("-ffunction-sections");
+  CC1Args.push_back("-fdata-sections");
+  // Addresses that are right for programs and for the kernel.
+  if (!DriverArgs.hasArg(options::OPT_mcmodel_EQ))
+    CC1Args.push_back("-mcmodel=kernel");
+  if (!DriverArgs.hasArg(options::OPT_fno_omit_frame_pointer))
+    CC1Args.push_back("-mframe-pointer=none");
+}
+
 void Plan9::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
                                       ArgStringList &CC1Args) const {
   const Driver &D = getDriver();
@@ -70,6 +127,19 @@ void Plan9::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
   if (DriverArgs.hasArg(options::OPT_nostdinc))
     return;
   bool StdLib = !DriverArgs.hasArg(options::OPT_nostdlibinc);
+  if (getTriple().isPlan9KenCC()) {
+    if (StdLib) {
+      addSystemInclude(DriverArgs, CC1Args,
+                       sysrootPath(D, "sys/include/clang/kencc"));
+      addSystemInclude(
+          DriverArgs, CC1Args,
+          sysrootPath(D, (Twine(getObjtype(getTriple())) + "/include").str()));
+      addSystemInclude(DriverArgs, CC1Args, sysrootPath(D, "sys/include"));
+    }
+    if (!DriverArgs.hasArg(options::OPT_nobuiltininc))
+      addSystemInclude(DriverArgs, CC1Args, concat(D.ResourceDir, "/include"));
+    return;
+  }
   // The machine's APE headers come first: its float.h adds to the
   // compiler's with #include_next.
   if (StdLib)
@@ -105,6 +175,60 @@ void Plan9::AddCXXStdlibLibArgs(const ArgList &Args,
   CmdArgs.push_back("-lc++abi");
 }
 
+void tools::plan9::KenCC::ConstructJob(Compilation &C, const JobAction &JA,
+                                       const InputInfo &Output,
+                                       const InputInfoList &Inputs,
+                                       const ArgList &Args,
+                                       const char *LinkingOutput) const {
+  if (Output.getType() != types::TY_Object || !Output.isFilename()) {
+    Clang::ConstructJob(C, JA, Output, Inputs, Args, LinkingOutput);
+    return;
+  }
+
+  const char *Elf = C.addTempFile(
+      Args.MakeArgString(Twine(Output.getFilename()) + ".elf"));
+  InputInfo ElfOutput(types::TY_Object, Elf, Output.getBaseInput());
+  Clang::ConstructJob(C, JA, ElfOutput, Inputs, Args, LinkingOutput);
+
+  ArgStringList CmdArgs;
+  if (!Inputs.empty() && Inputs[0].isFilename()) {
+    CmdArgs.push_back("-n");
+    CmdArgs.push_back(Inputs[0].getBaseInput());
+  }
+  CmdArgs.push_back(Elf);
+  CmdArgs.push_back(Output.getFilename());
+  C.addCommand(std::make_unique<Command>(
+      JA, *this, ResponseFileSupport::None(),
+      Args.MakeArgString(getToolChain().GetProgramPath("elf2obj")), CmdArgs,
+      ElfOutput, Output));
+}
+
+// 6l: the objects name the libraries they want (#pragma lib).
+static void constructKenCCLink(Compilation &C, const JobAction &JA,
+                               const Tool &T, const toolchains::Plan9 &TC,
+                               const InputInfo &Output,
+                               const InputInfoList &Inputs,
+                               const ArgList &Args) {
+  ArgStringList CmdArgs;
+  if (Args.hasArg(options::OPT_s))
+    CmdArgs.push_back("-s");
+  if (Output.isFilename()) {
+    CmdArgs.push_back("-o");
+    CmdArgs.push_back(Output.getFilename());
+  }
+  Args.AddAllArgValues(CmdArgs, options::OPT_Wl_COMMA, options::OPT_Xlinker);
+  for (const InputInfo &II : Inputs)
+    if (II.isFilename())
+      CmdArgs.push_back(II.getFilename());
+
+  std::string Path = sysrootPath(TC.getDriver(), "bin/6l");
+  if (!TC.getVFS().exists(Path))
+    Path = TC.GetProgramPath("6l");
+  C.addCommand(std::make_unique<Command>(JA, T, ResponseFileSupport::None(),
+                                         Args.MakeArgString(Path), CmdArgs,
+                                         Inputs, Output));
+}
+
 void tools::plan9::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                         const InputInfo &Output,
                                         const InputInfoList &Inputs,
@@ -113,6 +237,11 @@ void tools::plan9::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   const auto &TC = static_cast<const toolchains::Plan9 &>(getToolChain());
   const Driver &D = TC.getDriver();
   ArgStringList CmdArgs;
+
+  if (TC.getTriple().isPlan9KenCC()) {
+    constructKenCCLink(C, JA, *this, TC, Output, Inputs, Args);
+    return;
+  }
 
   // ld.lld writes an ELF next to the output; elf2aout turns it into the
   // a.out. With -r there is no a.out: ld.lld writes the output itself.

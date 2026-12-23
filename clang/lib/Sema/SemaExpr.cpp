@@ -9696,6 +9696,40 @@ AssignConvertType Sema::CheckAssignmentConstraints(QualType LHSType,
     return AssignConvertType::Compatible;
   }
 
+  // Plan 9 C: a struct, or a pointer to one, converts to the type of an
+  // unnamed member, or a pointer to it.
+  if (getLangOpts().Plan9Extensions) {
+    const bool IsPtr = LHSType->isPointerType() && RHSType->isPointerType();
+    QualType To = IsPtr ? LHSType->getPointeeType() : LHSType;
+    QualType From = IsPtr ? RHSType->getPointeeType() : RHSType;
+    SmallVector<FieldDecl *, 4> Path;
+    if (To->isRecordType() && From->isRecordType() &&
+        !Context.hasSameUnqualifiedType(To, From) &&
+        findPlan9UnnamedMember(From->getAsRecordDecl(), To, Path)) {
+      if (ConvertRHS) {
+        SourceLocation Loc = RHS.get()->getExprLoc();
+        ExprResult E = RHS;
+        bool IsArrow = IsPtr;
+        for (FieldDecl *FD : Path) {
+          E = BuildFieldReferenceExpr(E.get(), IsArrow, Loc, CXXScopeSpec(), FD,
+                                      DeclAccessPair::make(FD, AS_public),
+                                      DeclarationNameInfo(FD->getDeclName(),
+                                                          Loc));
+          if (E.isInvalid())
+            return AssignConvertType::Incompatible;
+          IsArrow = false;
+        }
+        E = IsPtr ? CreateBuiltinUnaryOp(Loc, UO_AddrOf, E.get())
+                  : DefaultLvalueConversion(E.get());
+        if (E.isInvalid())
+          return AssignConvertType::Incompatible;
+        RHS = E;
+      }
+      Kind = CK_NoOp;
+      return AssignConvertType::Compatible;
+    }
+  }
+
   // If the LHS has an __auto_type, there are no additional type constraints
   // to be worried about.
   if (const auto *AT = dyn_cast<AutoType>(LHSType)) {

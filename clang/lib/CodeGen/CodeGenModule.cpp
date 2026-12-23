@@ -281,6 +281,10 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
     case llvm::Triple::UEFI:
     case llvm::Triple::Win32:
       return createWinX86_64TargetCodeGenInfo(CGM, AVXLevel);
+    case llvm::Triple::Plan9:
+      if (Triple.isPlan9KenCC())
+        return createKenCCX86_64TargetCodeGenInfo(CGM);
+      return createX86_64TargetCodeGenInfo(CGM, AVXLevel);
     default:
       return createX86_64TargetCodeGenInfo(CGM, AVXLevel);
     }

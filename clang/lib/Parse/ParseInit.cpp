@@ -376,6 +376,11 @@ ExprResult Parser::ParseInitializerWithPotentialDesignator(
                                               true, ParseInitializer());
   }
 
+  // Plan 9 C: ".field value".
+  if (getLangOpts().Plan9Extensions)
+    return Actions.ActOnDesignatedInitializer(Desig, Tok.getLocation(), true,
+                                              ParseInitializer());
+
   Diag(Tok, diag::err_expected_equal_designator);
   return ExprError();
 }

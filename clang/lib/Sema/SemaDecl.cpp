@@ -5525,7 +5525,7 @@ static bool CheckAnonMemberRedeclaration(Sema &SemaRef, Scope *S,
                                          DeclContext *Owner,
                                          DeclarationName Name,
                                          SourceLocation NameLoc, bool IsUnion,
-                                         StorageClass SC) {
+                                         StorageClass SC, bool &Hidden) {
   LookupResult R(SemaRef, Name, NameLoc,
                  Owner->isRecord() ? Sema::LookupMemberName
                                    : Sema::LookupOrdinaryName,
@@ -5537,6 +5537,10 @@ static bool CheckAnonMemberRedeclaration(Sema &SemaRef, Scope *S,
   assert(PrevDecl && "Expected a non-null Decl");
 
   if (!SemaRef.isDeclInScope(PrevDecl, Owner, S))
+    return false;
+
+  Hidden = SemaRef.getLangOpts().Plan9Extensions && Owner->isRecord();
+  if (Hidden)
     return false;
 
   if (SC == StorageClass::SC_None &&
@@ -5613,9 +5617,13 @@ InjectAnonymousStructOrUnionMembers(Sema &SemaRef, Scope *S, DeclContext *Owner,
       //   distinct from the names of any other entity in the
       //   scope in which the anonymous union is declared.
 
+      bool Hidden = false;
       bool FieldInvalid = CheckAnonMemberRedeclaration(
           SemaRef, S, Owner, VD->getDeclName(), VD->getLocation(),
-          AnonRecord->isUnion(), SC);
+          AnonRecord->isUnion(), SC, Hidden);
+      // In Plan 9 C a member hides those of the same name in unnamed members.
+      if (Hidden)
+        continue;
       if (FieldInvalid)
         Invalid = true;
 
@@ -19417,6 +19425,15 @@ FieldDecl *Sema::HandleField(Scope *S, RecordDecl *Record,
   if (PrevDecl && !isDeclInScope(PrevDecl, Record, S))
     PrevDecl = nullptr;
 
+  // In Plan 9 C a member hides those of the same name in unnamed members.
+  if (PrevDecl && getLangOpts().Plan9Extensions &&
+      isa<IndirectFieldDecl>(PrevDecl)) {
+    S->RemoveDecl(PrevDecl);
+    IdResolver.RemoveDecl(PrevDecl);
+    Record->removeDecl(PrevDecl);
+    PrevDecl = nullptr;
+  }
+
   bool Mutable
     = (D.getDeclSpec().getStorageClassSpec() == DeclSpec::SCS_mutable);
   SourceLocation TSSL = D.getBeginLoc();
@@ -20579,8 +20596,8 @@ EnumConstantDecl *Sema::CheckEnumConstant(EnumDecl *Enum,
                                   EltTy->isBooleanType() ? CK_IntegralToBoolean
                                                          : CK_IntegralCast)
                     .get();
-        } else if (getLangOpts().CPlusPlus) {
-          // C++11 [dcl.enum]p5:
+        } else if (getLangOpts().CPlusPlus || getLangOpts().Plan9Extensions) {
+          // C++11 [dcl.enum]p5, and Plan 9 C:
           //   If the underlying type is not fixed, the type of each enumerator
           //   is the type of its initializing value:
           //     - If an initializer is specified for an enumerator, the
@@ -21109,11 +21126,33 @@ void Sema::ActOnEnumBody(SourceLocation EnumLoc, SourceRange BraceRange,
       Diag(Enum->getLocation(), diag::ext_enum_too_large);
   }
 
+  // In Plan 9 C each enumerator keeps the type of its value, and the enum has
+  // the largest of these.
+  const bool KeepTypes = getLangOpts().Plan9Extensions &&
+                         !getLangOpts().CPlusPlus && !Enum->isComplete();
+  if (KeepTypes) {
+    BestType = QualType();
+    for (auto *D : Elements) {
+      auto *ECD = cast_or_null<EnumConstantDecl>(D);
+      if (ECD && (BestType.isNull() ||
+                  Context.getIntegerTypeOrder(ECD->getType(), BestType) > 0))
+        BestType = ECD->getType().getUnqualifiedType();
+    }
+    if (BestType.isNull())
+      BestType = Context.IntTy;
+    BestWidth = Context.getIntWidth(BestType);
+    BestPromotionType = Context.isPromotableIntegerType(BestType)
+                            ? Context.getPromotedIntegerType(BestType)
+                            : BestType;
+  }
+
   // Loop over all of the enumerator constants, changing their types to match
   // the type of the enum if needed.
   for (auto *D : Elements) {
     auto *ECD = cast_or_null<EnumConstantDecl>(D);
     if (!ECD) continue;  // Already issued a diagnostic.
+    if (KeepTypes)
+      continue;
 
     // C99 says the enumerators have int type, but we allow, as an
     // extension, the enumerators to be larger than int size.  If each

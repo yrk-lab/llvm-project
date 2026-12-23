@@ -9073,6 +9073,11 @@ public:
                                      DeclAccessPair FoundDecl,
                                      const DeclarationNameInfo &MemberNameInfo);
 
+  /// -fplan9-extensions: find the unnamed member of type T in RD, directly or
+  /// in another unnamed member. Path is the way to it.
+  bool findPlan9UnnamedMember(const RecordDecl *RD, QualType T,
+                              SmallVectorImpl<FieldDecl *> &Path);
+
   /// Perform conversions on the LHS of a member access expression.
   ExprResult PerformMemberExprBaseConversion(Expr *Base, bool IsArrow);
 

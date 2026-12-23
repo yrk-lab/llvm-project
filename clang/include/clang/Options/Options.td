@@ -3520,12 +3520,16 @@ def fms_extensions : Flag<["-"], "fms-extensions">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option, CLOption]>,
   HelpText<"Accept some non-standard constructs supported by the Microsoft compiler">,
   MarshallingInfoFlag<LangOpts<"MicrosoftExt">>, ImpliedByAnyOf<[fms_compatibility.KeyPath]>;
+def fplan9_extensions : Flag<["-"], "fplan9-extensions">, Group<f_Group>,
+  Visibility<[ClangOption, CC1Option]>,
+  HelpText<"Accept the Plan 9 compilers' extensions to C: unnamed structure members that convert and can be named by their type">,
+  MarshallingInfoFlag<LangOpts<"Plan9Extensions">>;
 defm ms_anonymous_structs
     : BoolFOption<
           "ms-anonymous-structs", LangOpts<"MSAnonymousStructs">, DefaultFalse,
           PosFlag<SetTrue, [], [ClangOption, CC1Option],
                   "Enable Microsoft anonymous struct/union extension.",
-                  [fms_extensions.KeyPath]>,
+                  [fms_extensions.KeyPath, fplan9_extensions.KeyPath]>,
           NegFlag<SetFalse, [], [ClangOption, CC1Option],
                   "Disable Microsoft anonymous struct/union extension.">>;
 defm asm_blocks : BoolFOption<"asm-blocks",
