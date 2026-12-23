@@ -67,7 +67,27 @@ driver runs it after the compiler.
   uses unaligned loads.  A variable declared with a larger alignment is
   an error in the converter.
 
+- BP as the frame pointer: it carries the first argument at every call.
+  Functions that need a frame pointer (alloca, variable length arrays)
+  use BX, and the backend's separate base pointer moves from BX to R12.
+
 Anything the converter cannot express is an error, never a guess.
+
+
+## Where it goes in LLVM
+
+The mode is its own triple, x86_64-unknown-plan9-6c, so the ELF route is
+untouched.  The triple selects:
+
+- the data layout: vectors and the stack aligned to 8;
+- the calling convention, for calls in the source and for the ones the
+  backend makes itself, such as memmove: the first value goes in BP if
+  it is an integer and not a struct copy, everything else on the stack;
+- an empty list of preserved registers, with R14 and R15 reserved;
+- the absolute address form in the x86 encoder;
+- in clang, how structs are passed and returned, and a va_list that is
+  a pointer;
+- in the driver, the system's headers and the converter.
 
 
 ## Archives
