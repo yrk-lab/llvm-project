@@ -28792,6 +28792,7 @@ SDValue X86TargetLowering::LowerFRAMEADDR(SDValue Op, SelectionDAG &DAG) const {
   SDLoc dl(Op);  // FIXME probably not meaningful
   unsigned Depth = Op.getConstantOperandVal(0);
   assert(((FrameReg == X86::RBP && VT == MVT::i64) ||
+          (FrameReg == X86::RBX && Subtarget.isTargetKenCC64()) ||
           (FrameReg == X86::EBP && VT == MVT::i32)) &&
          "Invalid Frame Register!");
   SDValue FrameAddr = DAG.getCopyFromReg(DAG.getEntryNode(), dl, FrameReg, VT);
@@ -38237,7 +38238,9 @@ X86TargetLowering::emitEHSjLjLongJmp(MachineInstr &MI,
   Register Tmp = MRI.createVirtualRegister(RC);
   // Since FP is only updated here but NOT referenced, it's treated as GPR.
   const X86RegisterInfo *RegInfo = Subtarget.getRegisterInfo();
-  Register FP = (PVT == MVT::i64) ? X86::RBP : X86::EBP;
+  Register FP = Subtarget.isTargetKenCC64() ? X86::RBX
+                : (PVT == MVT::i64)         ? X86::RBP
+                                            : X86::EBP;
   Register SP = RegInfo->getStackRegister();
 
   MachineInstrBuilder MIB;
@@ -38316,7 +38319,9 @@ void X86TargetLowering::SetupEntryBlockForSjLj(MachineInstr &MI,
   unsigned Op = 0;
   Register VR;
 
-  bool UseImmLabel = (MF->getTarget().getCodeModel() == CodeModel::Small) &&
+  // Plan 9's linker has no PC-relative addresses, and all of them are small.
+  bool UseImmLabel = (MF->getTarget().getCodeModel() == CodeModel::Small ||
+                      Subtarget.isTargetKenCC64()) &&
                      !isPositionIndependent();
 
   if (UseImmLabel) {
@@ -38344,7 +38349,12 @@ void X86TargetLowering::SetupEntryBlockForSjLj(MachineInstr &MI,
   }
 
   MachineInstrBuilder MIB = BuildMI(*MBB, MI, MIMD, TII->get(Op));
-  addFrameReference(MIB, FI, Subtarget.is64Bit() ? 56 : 36);
+  // The program counter's place in the function context, which SjLjEHPrepare
+  // lays out: the data before it is as wide as getSjLjDataSize says.
+  addFrameReference(MIB, FI,
+                    Subtarget.isTargetKenCC64() ? 72
+                    : Subtarget.is64Bit()       ? 56
+                                                : 36);
   if (UseImmLabel)
     MIB.addMBB(DispatchBB);
   else
@@ -38459,7 +38469,21 @@ X86TargetLowering::EmitSjLjDispatchBlock(MachineInstr &MI,
       .addMBB(TrapBB)
       .addImm(X86::COND_AE);
 
-  if (Subtarget.is64Bit()) {
+  if (Subtarget.isTargetKenCC64()) {
+    assert(JTE == MachineJumpTableInfo::EK_BlockAddress &&
+           "Unexpected jump table encoding");
+    Register IReg64 = MRI->createVirtualRegister(&X86::GR64_NOSPRegClass);
+    BuildMI(DispContBB, MIMD, TII->get(TargetOpcode::SUBREG_TO_REG), IReg64)
+        .addReg(IReg)
+        .addImm(X86::sub_32bit);
+    // jmpq *.LJTI0_0(,IReg64,8)
+    BuildMI(DispContBB, MIMD, TII->get(X86::JMP64m))
+        .addReg(0)
+        .addImm(8)
+        .addReg(IReg64)
+        .addJumpTableIndex(MJTI)
+        .addReg(0);
+  } else if (Subtarget.is64Bit()) {
     Register BReg = MRI->createVirtualRegister(&X86::GR64RegClass);
     Register IReg64 = MRI->createVirtualRegister(&X86::GR64_NOSPRegClass);
 

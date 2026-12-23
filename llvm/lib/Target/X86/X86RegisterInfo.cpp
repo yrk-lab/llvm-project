@@ -596,7 +596,8 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
 
   // Set the frame-pointer register and its aliases as reserved if needed.
   if (TFI->hasFP(MF) || MF.getTarget().Options.FramePointerIsReserved(MF)) {
-    if (MF.getInfo<X86MachineFunctionInfo>()->getFPClobberedByInvoke())
+    if (MF.getInfo<X86MachineFunctionInfo>()->getFPClobberedByInvoke() &&
+        !ST.isTargetKenCC64())
       MF.getContext().reportError(
           SMLoc(),
           "Frame pointer clobbered by function invoke is not supported.");
@@ -608,7 +609,8 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
 
   // Set the base-pointer register and its aliases as reserved if needed.
   if (hasBasePointer(MF)) {
-    if (MF.getInfo<X86MachineFunctionInfo>()->getBPClobberedByInvoke())
+    if (MF.getInfo<X86MachineFunctionInfo>()->getBPClobberedByInvoke() &&
+        !ST.isTargetKenCC64())
       MF.getContext().reportError(SMLoc(),
                                   "Stack realignment in presence of dynamic "
                                   "allocas is not supported with "

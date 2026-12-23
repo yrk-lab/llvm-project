@@ -71,6 +71,11 @@ public:
 
   void registerPassBuilderCallbacks(PassBuilder &PB) override;
 
+  /// Exceptions are passed on through this: a whole pointer.
+  unsigned getSjLjDataSize() const override {
+    return getTargetTriple().isPlan9KenCC() ? 64 : DefaultSjLjDataSize;
+  }
+
   Error buildCodeGenPipeline(ModulePassManager &MPM, ModuleAnalysisManager &MAM,
                              raw_pwrite_stream &Out, raw_pwrite_stream *DwoOut,
                              CodeGenFileType FileType,

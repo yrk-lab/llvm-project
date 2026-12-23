@@ -19,10 +19,10 @@
 // CC1-SAME: "-internal-externc-isystem" "/root9{{/|\\\\}}sys/include/clang/kencc"
 // CC1-SAME: "-internal-externc-isystem" "/root9{{/|\\\\}}amd64/include"
 // CC1-SAME: "-internal-externc-isystem" "/root9{{/|\\\\}}sys/include"
-// There are no unwind tables, hence no exceptions.
-// CC1-NOT: "-funwind-tables
-// CC1-NOT: "-fcxx-exceptions"
-// CC1-NOT: "-fexceptions"
+// There are no unwind tables, so exceptions are setjmp's.
+// CC1-NOT:  "-funwind-tables
+// C-NOT:    "-fcxx-exceptions"
+// CXX-SAME: "-fcxx-exceptions" "-fexceptions" "-exception-model=sjlj"
 // CC1:     elf2obj
 
 // C++ links with c++l, which collects the constructors; C with 6l.

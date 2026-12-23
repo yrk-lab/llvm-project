@@ -4776,7 +4776,10 @@ void X86FrameLowering::spillFPBP(MachineFunction &MF) const {
       // Skip instructions handled by target.
       if (MI->getFlag(MachineInstr::MIFlag::FrameSetup) ||
           MI->getFlag(MachineInstr::MIFlag::FrameDestroy) ||
-          isInvoke(*MI, InsideEHLabels) || skipSpillFPBP(MF, MI)) {
+          // With 6c's convention these clobber FP too, and an exception
+          // comes back with the FP of the setjmp.
+          (!STI.isTargetKenCC64() && isInvoke(*MI, InsideEHLabels)) ||
+          skipSpillFPBP(MF, MI)) {
         ++MI;
         continue;
       }
@@ -4790,6 +4793,12 @@ void X86FrameLowering::spillFPBP(MachineFunction &MF) const {
       bool AccessFP, AccessBP;
       // Check if fp or bp is used in MI.
       if (!isFPBPAccess(*MI, FP, BP, TRI, AccessFP, AccessBP)) {
+        ++MI;
+        continue;
+      }
+      // 6c's calls clobber them and give them no value that is used later:
+      // each is a range of its own, and other uses are of the frame pointer.
+      if (STI.isTargetKenCC64() && !MI->isCall() && !MI->isInlineAsm()) {
         ++MI;
         continue;
       }
@@ -4814,7 +4823,7 @@ void X86FrameLowering::spillFPBP(MachineFunction &MF) const {
           BPLive = true;
 
         DefMI = MI++;
-      } while ((MI != ME) &&
+      } while ((MI != ME) && !STI.isTargetKenCC64() &&
                (FPLive || BPLive ||
                 isFPBPAccess(*MI, FP, BP, TRI, AccessFP, AccessBP)));
 

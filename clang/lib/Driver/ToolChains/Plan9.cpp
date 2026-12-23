@@ -78,6 +78,13 @@ Tool *Plan9::SelectTool(const JobAction &JA) const {
   return KenCC.get();
 }
 
+llvm::ExceptionHandling Plan9::GetExceptionModel(const ArgList &Args) const {
+  // A .6 has no place for unwind tables, and 6c's functions have none.
+  if (getTriple().isPlan9KenCC())
+    return llvm::ExceptionHandling::SjLj;
+  return Generic_ELF::GetExceptionModel(Args);
+}
+
 ToolChain::UnwindTableLevel
 Plan9::getDefaultUnwindTableLevel(const ArgList &Args) const {
   // Nothing on Plan 9 reads them, and 6l has no place for them.

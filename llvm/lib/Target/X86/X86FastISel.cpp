@@ -2661,6 +2661,7 @@ bool X86FastISel::fastLowerIntrinsicCall(const IntrinsicInst *II) {
     const X86RegisterInfo *RegInfo = Subtarget->getRegisterInfo();
     Register FrameReg = RegInfo->getPtrSizedFrameRegister(*MF);
     assert(((FrameReg == X86::RBP && VT == MVT::i64) ||
+            (FrameReg == X86::RBX && Subtarget->isTargetKenCC64()) ||
             (FrameReg == X86::EBP && VT == MVT::i32)) &&
            "Invalid Frame Register!");
 
