@@ -36,12 +36,12 @@ CFLAGS='--target='$TARGET -O2 -fno-builtin -fno-strict-aliasing -fms-extensions 
 # sysconf (more names), mbwc (over port/wchar.c), and the files whose
 # definitions differ from their declarations in const, which only kencc
 # allows, or whose declarations POSIX gives const.
-SKIP='^(plan9/(_errno|callmain|profile|acid|_fcall|malloc|execl|execle|execlp|9write|signal|sigsuspend|getpid|execv|execve|execvp|sigprocmask|dirtostat)|gen/(putenv|strtoll|strtoull|strdup|mbwc)|posix/(mkfifo|nanosleep|sigset|sysconf)|stdio/(rename|tmpfile|rdline|vfprintf|vfscanf))$'
+SKIP='^(plan9/(_errno|callmain|profile|acid|_fcall|malloc|execl|execle|execlp|9write|signal|sigsuspend|getpid|execv|execve|execvp|sigprocmask|dirtostat)|gen/(getenv|putenv|strtoll|strtoull|strdup|mbwc)|posix/(mkfifo|nanosleep|sigset|sysconf)|stdio/(rename|tmpfile|rdline|vfprintf|vfscanf))$'
 CFILES=`{cd $APE && ls gen/*.c math/*.c plan9/*.c posix/*.c stdio/*.c | sed 's/\.c$//' | awk -v 're='$SKIP '$0 !~ re'}
 # ours, in port/: what clang-built code needs beyond APE
 PORT=emutls locale clock stdlib malloc asprintf execl vfprintf vfscanf pthread\
 	mman statvfs dlfcn poll pio\
-	putenv strtoll strtoull 9write signal sigsuspend getpid\
+	getenv putenv strtoll strtoull 9write signal sigsuspend getpid\
 	mkfifo nanosleep sigset _errno\
 	mathc99 mathl cxa_atexit\
 	strdup execv execve execvp sigprocmask dirtostat sysconf posix\
