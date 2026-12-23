@@ -212,10 +212,10 @@ one; llvm-ar doesn't.
 
 A program that uses threads runs main on a 16 MB stack in shared memory,
 because a Plan 9 process's own stack is private to it.  Each std::thread
-is a process with a 4 MB stack.  In a program that uses libthread instead,
-with threadmain, main stays where it is; libthread starts the threads, and
-creating a std::thread fails.  errno and thread_local variables are then
-shared by all of them.
+is a process with a 4 MB stack.  In a program that uses libthread, with
+threadmain, main stays where it is and each std::thread is a process that
+proccreate starts.  errno and thread_local variables are each std::thread's
+own; threadmain and libthread's other threads and processes share theirs.
 
 Exceptions are LLVM's setjmp ones (-fsjlj-exceptions), as a .6 has no
 place for tables of where each function saves what.  A function that
@@ -257,7 +257,8 @@ test/kencc holds programs to build with 6c and clang and mix:
 - threads.cc: std::thread and what goes with it;
 - compat.cc and compat2.cc: a check for each thing C++ code and Plan 9 see
   differently, such as sizes over 4 GB and functions both libraries have;
-- libthread.cc: C++ in a libthread program;
+- libthread.cc: C++ in a libthread program, with std::thread, and how such
+  a program exits and aborts;
 - many.cc: more static objects than atexit has room for;
 - plain.c: a C program linked with c++l;
 - except.cc and exceptc.c: exceptions, through 6c's functions and from
@@ -281,6 +282,11 @@ Larger programs were built the same way and run next to 6c's builds:
 minigl (an OpenGL subset), GLQuake and Warzone 2100, with up to 200 files,
 linked with libraries built by 6c.  Their pictures are the same, but for
 a few pixels in GLQuake that come from a float times PI/180.
+
+Colobot is the large C++ one: 283 files with exceptions, threads, iostreams
+and SDL, on libraries built by 6c.  It needed no change for clang but two
+missing #includes.  The 175 tests of its script language pass, the game
+looks as it does when built with edg9, and it builds on 9front too.
 
 
 ## Not planned

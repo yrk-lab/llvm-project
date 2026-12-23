@@ -48,6 +48,16 @@ for(o in O0 O2){
 	c++l -o 6.t libthread.$o.6 && ./6.t arg >out || fail libthread
 	cat out
 	grep -s '^destroyed$' out || fail libthread destructors
+	./6.t exit >out; st=`{echo $status | sed 's/.*: //'}
+	echo destroyed >want
+	result libthread 3 want
+	if(./6.t throw >out >[2=1])
+		fail libthread throw
+	grep -s 'runtime_error: nobody' out || fail libthread throw message
+	sleep 1
+	# the one that aborts stays as Broken
+	if(ps | grep ' 6\.t$' | grep -v Broken)
+		fail libthread left processes
 	c++l -o 6.t except.$o.6 exceptc.6 && ./6.t || fail except
 	c++l -o 6.t uncaught.$o.6
 	for(how in none noexcept thread){

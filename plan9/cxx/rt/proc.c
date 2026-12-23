@@ -29,6 +29,7 @@
  */
 #include <u.h>
 #include <libc.h>
+#include "libthread.h"
 
 enum
 {
@@ -73,7 +74,9 @@ __cxx_killkin(void)
 {
 	int i, me;
 
-	if(mainpid == 0)	/* libthread's program */
+	if(_cxxlt != nil)
+		_cxxlt->killkin();
+	if(mainpid == 0)
 		return;
 	me = getpid();
 	lock(&pidlk);

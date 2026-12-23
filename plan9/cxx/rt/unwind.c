@@ -12,6 +12,7 @@
  */
 #include <u.h>
 #include <libc.h>
+#include "libthread.h"
 
 enum
 {
@@ -60,7 +61,6 @@ struct Eh
 	uint	nuncaught;
 };
 
-extern void	*(*_cxxeh)(void);
 extern void	*__cxx_eh(void);
 
 static Eh*
@@ -68,7 +68,7 @@ eh(void)
 {
 	Eh *e;
 
-	if(_cxxeh != nil && (e = _cxxeh()) != nil)
+	if(_cxxlt != nil && (e = _cxxlt->eh()) != nil)
 		return e;
 	return __cxx_eh();
 }

@@ -61,8 +61,8 @@ for(i in $args)
 		print "void (*_cxxrunmain)(void (*)(void*), void*) = " \
 			(threads ? "_cxxthreadmain;" : "0;")
 		if(libthread)
-			print "extern void *_cxxlibthreadeh(void);"
-		print "void *(*_cxxeh)(void) = " (libthread ? "_cxxlibthreadeh;" : "0;")
+			print "extern struct Libthread _cxxlibthread;"
+		print "struct Libthread *_cxxlt = " (libthread ? "&_cxxlibthread;" : "0;")
 	}
 ' >$tmp.c
 if(! test -s $tmp.c){

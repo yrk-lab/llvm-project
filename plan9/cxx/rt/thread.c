@@ -17,6 +17,7 @@
  */
 #include <u.h>
 #include <libc.h>
+#include "libthread.h"
 
 enum
 {
@@ -118,12 +119,16 @@ static int	nkeys;
 static Lock	guardlk;
 
 /*
- * In a program of libthread's, which starts its processes itself, all of
- * them are the main thread here.
+ * In a program of libthread's, its own threads and processes are all the
+ * main thread here.
  */
 static Thread*
 self(void)
 {
+	Thread *t;
+
+	if(_cxxlt != nil && (t = _cxxlt->self()) != nil)
+		return t;
 	if(__cxx_tls == nil)
 		return &mainthread;
 	return *__cxx_tls;
@@ -226,15 +231,17 @@ int
 pthread_create(Thread **id, void*, void *(*fn)(void*), void *arg)
 {
 	Thread *t;
+	int (*start)(void*, void (*)(void*), void*);
 
-	if(__cxx_tls == nil)
+	start = _cxxlt != nil ? _cxxlt->start : __cxx_procstart;
+	if(_cxxlt == nil && __cxx_tls == nil)
 		return Eagain;
 	t = mallocz(sizeof *t, 1);
 	if(t == nil)
 		return Eagain;
 	t->fn = fn;
 	t->arg = arg;
-	if(__cxx_procstart(t, threadstart, t) < 0){
+	if(start(t, threadstart, t) < 0){
 		free(t);
 		return Eagain;
 	}

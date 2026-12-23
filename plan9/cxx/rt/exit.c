@@ -7,6 +7,7 @@
  */
 #include <u.h>
 #include <libc.h>
+#include "libthread.h"
 
 typedef struct FILE FILE;
 extern int fflush(FILE*);
@@ -16,13 +17,18 @@ extern void __cxx_threaddtors(void);
 void
 exit(int status)
 {
-	char buf[16];
+	static char buf[16];	/* threadexitsall's other processes read it */
+	char *s;
 
 	__cxx_threaddtors();
 	fflush(nil);
+	s = nil;
+	if(status != 0){
+		snprint(buf, sizeof buf, "%d", status);
+		s = buf;
+	}
+	if(_cxxlt != nil)
+		_cxxlt->exitall(s);
 	__cxx_killkin();
-	if(status == 0)
-		exits(nil);
-	snprint(buf, sizeof buf, "%d", status);
-	exits(buf);
+	exits(s);
 }
