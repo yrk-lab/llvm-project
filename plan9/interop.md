@@ -157,6 +157,71 @@ elf2obj goes beside clang.  To link through clang, 6l has to be in the
 sysroot's bin or on the path.
 
 
+## C++
+
+clang++ makes .6 files as well, and they link with 6c's objects and the
+system's libraries:
+
+    clang++ --target=x86_64-unknown-plan9-kencc -c a.cc
+    6c b.c
+    c++l -o prog a.6 b.6
+
+libc++ is version 23, built over the system's own libc rather than APE,
+so a program can use libdraw, libbio and libthread beside it.  There
+are no exceptions yet: throw and try are compile errors.
+
+What is where, in plan9/cxx:
+
+- c++l, an rc script, links.  6l doesn't know constructors, so elf2obj
+  gives each object's table of them a global name with its priority in it.
+  c++l links once, sees with nm which tables came along, and links again
+  with a list of them.  clang++ calls it when it links.
+- clang++, also an rc script, is clang's C++ driver on 9front.
+- rt/callmain.c replaces libc's _callmain, which _main calls.  It runs
+  the constructors, then main, whose value becomes the exit status.  It
+  also turns off the floating point traps, as C++ programs expect.
+- rt has the rest of the C library that ISO C and POSIX have and libc
+  lacks: stdio, threads, time, wide characters, locale.  It comes from
+  edg9, a port of another C++ front end.
+- include has the C headers for these.  The system's headers are searched
+  after them.
+
+How C++ code sees the system:
+
+- Its headers are extern "C" without saying so.  Include u.h first, as in
+  C.  Other libraries' headers need extern "C" around them, unless they
+  have it.
+- With libc.h, functions that ISO C has too are declared as ISO C does,
+  with const and size_t.  time is also ISO's; gmtime, localtime and stat
+  are both, told apart by their arguments.
+- nil is __null, because C++ doesn't turn a void* into another pointer.
+- A string literal is const, so passing one to a char* argument gives a
+  warning, which -Wno-writable-strings turns off.
+- In extern "C" blocks and the system's headers, a struct may have unnamed
+  members, as libbio's Biobuf does, and a pointer to it passes for one to
+  such a member.  They have to be written with a typedef's name.
+- Structs in extern "C" blocks and the system's headers have 6c's layout.
+  Others have the one C++ code expects: 6c rounds every struct's size up to
+  8 bytes, and libc++ relies on smaller ones.  So a struct shared with C
+  has to be in the extern "C" block.
+
+An alignment of more than 8 bytes is cut to 8, with a warning, as 6l gives
+no more.  Inline functions and templates are DUPOK symbols, of which 6l
+keeps one.  The system's ar rejects them when two members have the same
+one; llvm-ar doesn't.
+
+A program that uses threads runs main on a 16 MB stack in shared memory,
+because a Plan 9 process's own stack is private to it.  Each std::thread
+is a process with a 4 MB stack.  In a program that uses libthread instead,
+with threadmain, main stays where it is; libthread starts the threads, and
+creating a std::thread fails.  errno and thread_local variables are then
+shared by all of them.
+
+plan9/build-kencc-cxx.sh cross builds and installs all of it:
+
+    plan9/build-kencc-cxx.sh $root build/bin build-kencc-cxx
+
+
 ## Tests
 
 test/kencc holds programs to build with 6c and clang and mix:
@@ -166,7 +231,21 @@ test/kencc holds programs to build with 6c and clang and mix:
   6c's output;
 - embed.c: unnamed members;
 - dyn.c: alloca and variable length arrays;
-- crash.c: a crash below libc's qsort, for acid's stack trace.
+- crash.c: a crash below libc's qsort, for acid's stack trace;
+- mix.cc and mixc.c: C++ with libc++, 6c's objects, libbio and, given an
+  argument, libdraw;
+- threads.cc: std::thread and what goes with it;
+- compat.cc and compat2.cc: a check for each thing C++ code and Plan 9 see
+  differently, such as sizes over 4 GB and functions both libraries have;
+- libthread.cc: C++ in a libthread program;
+- many.cc: more static objects than atexit has room for;
+- plain.c: a C program linked with c++l;
+- noexc.cc: must not compile;
+- init.cc and init2.cc: constructors and destructors, and their order.
+
+cxx.rc builds, links and runs the C++ ones on 9front and says which fail.
+What the compiler itself does is tested in LLVM's own suites, in the files
+named plan9-*.
 
 Beyond these, clang compiles all 155 single-file commands in
 /sys/src/cmd, and they link with a libc and libbio whose C members are
@@ -185,6 +264,4 @@ a few pixels in GLQuake that come from a float times PI/180.
 
 - ld.lld reading .6 files.  ld.lld would need 6l's instruction selection
   and encoding.  6l does the linking when the two are mixed.
-- C++ in this mode.  It needs libc++ built against the system libc and
-  weak symbols, which .6 files only have as DUPOK.
 - Other architectures.  Their linkers need the same study first.

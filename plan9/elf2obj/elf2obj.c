@@ -453,9 +453,35 @@ readelf(void)
 static int
 wanted(Sect *s)
 {
-	return (s->flags & SHF_ALLOC) != 0 && s->size != 0
+	/* an empty .text.name is a function that can't be reached */
+	return (s->flags & SHF_ALLOC) != 0
+		&& (s->size != 0 || strncmp(s->name, ".text.", 6) == 0)
 		&& strcmp(s->name, ".eh_frame") != 0
 		&& strncmp(s->name, ".note", 5) != 0;
+}
+
+/*
+ * Each object's table of constructors is global data under a name of its
+ * own, _init_array_priority_hash_section, for c++l to collect: 6l doesn't
+ * know them.
+ */
+static char*
+initname(Sect *s, int i)
+{
+	static u64 sum;
+	u64 o;
+	char *n;
+
+	if(sum == 0){
+		sum = 14695981039346656037ULL;	/* FNV-1a */
+		for(o = 0; o < elflen; o++)
+			sum = (sum ^ elf[o])*1099511628211ULL;
+	}
+	n = emalloc(64);
+	sprintf(n, "_init_array_%05d_%016llx_%d",
+		s->name[11] == '.' ? atoi(s->name+12) : 65535,
+		(unsigned long long)sum, i);
+	return n;
 }
 
 /* name the sections after the symbols they hold, and check both */
@@ -503,8 +529,10 @@ names(void)
 			continue;
 		if(s->flags & SHF_TLS)
 			error(s->name, "thread-local data is not supported");
-		if(s->type == SHT_INIT_ARRAY || s->type == SHT_FINI_ARRAY)
-			error(s->name, "constructors are not supported");
+		if(s->type == SHT_FINI_ARRAY)
+			error(s->name, "destructor functions are not supported");
+		if(s->type == SHT_INIT_ARRAY)
+			s->sym = mkname(initname(s, i), D_EXTERN);
 		if((s->flags & SHF_EXECINSTR) == 0 && s->align > 8)
 			error(s->sym ? s->sym->name : s->name,
 				"6l aligns data to 8 bytes at most");
@@ -621,6 +649,12 @@ text(Sect *s)
 	Name *n;
 	int i;
 
+	if(s->size == 0){
+		prog(ATEXT, mem(s->sym, 0, NOPROF | (s->weak ? DUPOK : 0)), con(0));
+		prog(ABYTE, con(0x0f), none());	/* UD2 */
+		prog(ABYTE, con(0x0b), none());
+		return;
+	}
 	p = elf + s->off;
 	/*
 	 * If the code starts by making its frame, let TEXT do it: 6l makes
@@ -703,8 +737,9 @@ data(Sect *s)
 	Name *n;
 	int w;
 
+	/* a zero ends a table of constructors */
 	prog(AGLOBL, mem(s->sym, 0, NOPROF | (s->weak ? DUPOK : 0)),
-		con(s->size));
+		con(s->type == SHT_INIT_ARRAY ? s->size+8 : s->size));
 	if(s->type == SHT_NOBITS)
 		return;
 	p = elf + s->off;

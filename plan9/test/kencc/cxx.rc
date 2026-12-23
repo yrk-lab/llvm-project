@@ -1,0 +1,70 @@
+#!/bin/rc
+# The C++ tests, on Plan 9: compile (unless -n: the .6 files are there),
+# link each with c++l, run, and say which fail.  In this directory:
+#	cxx.rc [-n]
+rfork en
+failed=()
+cxxflags=('--target=x86_64-unknown-plan9-kencc' '-std=c++20' -Wno-writable-strings)
+if(! ~ $1 -n)
+	for(o in O0 O2)
+		for(f in init init2 mix threads compat compat2 many libthread)
+			clang++ $cxxflags -$o -c -o $f.$o.6 $f.cc || exit compile
+6c mixc.c plain.c || exit compile
+
+fn fail { echo FAIL $*; failed=($failed $1) }
+# want name expected-status expected-output (as a file)
+fn result {
+	~ $st $2 || fail $1 status $"st
+	cmp $3 out || fail $1 output
+}
+
+for(o in O0 O2){
+	echo '==' $o
+
+	c++l -o 6.t init.$o.6 init2.$o.6
+	./6.t >out; st=`{echo $status | sed 's/.*: //'}
+	echo '+200 +1 +2 main 3 -3 -2 -1 -200' >want
+	result init 7 want
+	c++l -o 6.t init2.$o.6 init.$o.6
+	./6.t >out; st=`{echo $status | sed 's/.*: //'}
+	echo '+200 +2 +1 main 3 -3 -1 -2 -200' >want
+	result order 7 want
+
+	# only a used member's constructors run, and an archive may hold
+	# the same inline function twice
+	rm -f t.a; llvm-ar rcs t.a init2.$o.6 compat2.$o.6 compat.$o.6
+	c++l -o 6.t init.$o.6 t.a
+	./6.t >out
+	echo '+200 +1 main 3 -3 -1 -200' >want
+	cmp want out || fail archive
+
+	c++l -o 6.t many.$o.6
+	./6.t >out; st=$status
+	echo '100 made, 100 destroyed' >want
+	result many '' want
+
+	c++l -o 6.t compat.$o.6 compat2.$o.6 && ./6.t || fail compat
+	c++l -o 6.t threads.$o.6 && ./6.t || fail threads
+	c++l -o 6.t libthread.$o.6 && ./6.t arg >out || fail libthread
+	cat out
+	grep -s '^destroyed$' out || fail libthread destructors
+	arg=()
+	if(test -d /dev/draw)
+		arg=draw
+	c++l -o 6.t mix.$o.6 mixc.6 && ./6.t $arg || fail mix
+}
+c++l -o 6.t plain.6
+./6.t arg >out; st=`{echo $status | sed 's/.*: //'}
+echo 2 arg >want
+result plain plain want
+
+if(! ~ $1 -n)
+	if(clang++ $cxxflags -c noexc.cc >[2]/dev/null)
+		fail noexc compiled
+rm -f 6.t out want t.a
+if(~ $#failed 0){
+	echo all C++ tests passed
+	exit ''
+}
+echo failed: $failed
+exit failed

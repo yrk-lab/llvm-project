@@ -1,0 +1,3 @@
+#!/bin/rc
+# clang for C++: a link has libc++ in it
+exec clang '--driver-mode=g++' $*

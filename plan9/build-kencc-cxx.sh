@@ -1,0 +1,72 @@
+#!/bin/sh
+# Cross build libc++ for C++ that mixes with the system's own compilers
+# (--target=x86_64-unknown-plan9-kencc), with this tree's clang, and
+# install it into the sysroot; interop.md describes it:
+#
+#	plan9/build-kencc-cxx.sh root bindir builddir
+#
+# root: the 9front tree (sysroot); bindir: clang, elf2obj and llvm-ar;
+# builddir: where to build.  libc++, libc++abi and the C runtime under
+# them (cxx/rt) become one library.  No exceptions.
+set -e
+root=$1
+bin=$2
+build=$3
+objtype=amd64
+src=$(cd "$(dirname "$0")/.." && pwd)
+inc=$root/sys/include/clang/kencc-c++
+lib=$root/$objtype/lib/clang/kencc
+
+mkdir -p "$inc" "$lib" "$build/rt"
+rm -rf "$inc/c"
+cp -r "$src/plan9/cxx/include" "$inc/c"
+
+cmake -G Ninja -S "$src/runtimes" -B "$build" \
+	-DCMAKE_TOOLCHAIN_FILE="$src/plan9/cmake/plan9-kencc-$objtype.cmake" \
+	-DPLAN9_ROOT="$root" -DPLAN9_BIN="$bin" \
+	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+	-DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" \
+	-DLIBCXX_ENABLE_SHARED=OFF -DLIBCXXABI_ENABLE_SHARED=OFF \
+	-DLIBCXX_ENABLE_STATIC=ON -DLIBCXXABI_ENABLE_STATIC=ON \
+	-DLIBCXX_ENABLE_EXCEPTIONS=OFF -DLIBCXXABI_ENABLE_EXCEPTIONS=OFF \
+	-DLIBCXX_ENABLE_WIDE_CHARACTERS=ON \
+	-DLIBCXX_ENABLE_FILESYSTEM=ON \
+	-DLIBCXX_ENABLE_RANDOM_DEVICE=ON \
+	-DLIBCXX_ENABLE_TIME_ZONE_DATABASE=OFF \
+	-DLIBCXX_ENABLE_THREADS=ON -DLIBCXX_HAS_PTHREAD_API=ON \
+	-DLIBCXXABI_ENABLE_THREADS=ON -DLIBCXXABI_HAS_PTHREAD_API=ON \
+	-DLIBCXX_HAS_PTHREAD_LIB=OFF -DLIBCXX_HAS_RT_LIB=OFF \
+	-DLIBCXXABI_HAS_PTHREAD_LIB=OFF \
+	-DLIBCXX_CXX_ABI=libcxxabi \
+	-DLIBCXXABI_USE_LLVM_UNWINDER=OFF \
+	-DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXXABI_INCLUDE_TESTS=OFF \
+	-DLIBCXX_INCLUDE_BENCHMARKS=OFF \
+	-DLIBCXX_INSTALL_INCLUDE_DIR="$inc/v1" \
+	-DLIBCXX_INSTALL_INCLUDE_TARGET_DIR="$root/$objtype/include/clang/kencc-c++/v1" \
+	-DCMAKE_INSTALL_PREFIX="$build/install"
+ninja -C "$build" -k 0 ${jobs:+-j $jobs} cxx cxxabi
+ninja -C "$build" install-cxx-headers install-cxxabi-headers
+
+cc="$bin/clang --target=x86_64-unknown-plan9-kencc --sysroot=$root -O2"
+for f in "$src"/plan9/cxx/rt/*.c; do
+	o=$build/rt/$(basename "$f" .c).6
+	case $f in
+	*/langinfo.c)	$cc -isystem "$inc/c" -c "$f" -o "$o";;
+	*)	$cc -Wno-c23-extensions -c "$f" -o "$o";;
+	esac
+done
+$cc -isystem "$inc/c" -c "$src/compiler-rt/lib/builtins/emutls.c" -o "$build/rt/emutls.6"
+for f in udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
+	floatuntidf floatuntisf fixdfti fixunsdfti fixsfti fixunssfti; do
+	$cc -c "$src/compiler-rt/lib/builtins/$f.c" -o "$build/rt/$f.6"
+done
+
+# the function-local statics' guards and thread_local's destructors are cxx/rt/thread.c's
+mv "$build/rt/callmain.6" "$lib/"
+mkdir -p "$root/rc/bin"
+cp "$src/plan9/cxx/c++l" "$root/rc/bin/"
+cp "$src/plan9/cxx/clang++" "$root/rc/bin/"
+rm -f "$lib/libc++.a"
+"$bin/llvm-ar" rcs "$lib/libc++.a" "$build"/rt/*.6 $(find "$build/libcxx" "$build/libcxxabi" \
+	-name '*.o' ! -name 'cxa_guard.*' ! -name 'cxa_thread_atexit.*' ! -path '*experimental*' | sort)
