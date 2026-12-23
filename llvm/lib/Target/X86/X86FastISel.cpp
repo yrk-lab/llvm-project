@@ -3078,7 +3078,7 @@ bool X86FastISel::fastLowerArguments() {
   if (CC != CallingConv::C)
     return false;
 
-  if (Subtarget->isCallingConvWin64(CC))
+  if (Subtarget->isCallingConvWin64(CC) || Subtarget->isTargetKenCC64())
     return false;
 
   if (!Subtarget->is64Bit())
@@ -3199,6 +3199,9 @@ bool X86FastISel::fastLowerCall(CallLoweringInfo &CLI) {
 
   bool Is64Bit        = Subtarget->is64Bit();
   bool IsWin64        = Subtarget->isCallingConvWin64(CC);
+
+  if (Subtarget->isTargetKenCC64())
+    return false;
 
   // If the return type is illegal, check if the ABI requires a type conversion
   // that FastISel cannot handle. Fall back to DAG ISel in such cases.

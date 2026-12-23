@@ -1320,7 +1320,7 @@ static bool shouldGuaranteeTCO(CallingConv::ID CC, bool GuaranteedTailCallOpt) {
 }
 
 bool X86TargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
-  if (!CI->isTailCall())
+  if (!CI->isTailCall() || Subtarget.isTargetKenCC64())
     return false;
 
   CallingConv::ID CalleeCC = CI->getCallingConv();
@@ -1551,6 +1551,10 @@ void VarArgsLoweringHelper::createVarArgAreaAndStoreRegisters(
     FuncInfo->setVarArgsFrameIndex(
         FrameInfo.CreateFixedObject(1, StackSize, true));
   }
+
+  // 6c passes everything after the first argument on the stack.
+  if (Subtarget.isTargetKenCC64())
+    return;
 
   // 64-bit calling conventions support varargs and register parameters, so we
   // have to do extra work to spill them in the prologue.
@@ -2119,6 +2123,11 @@ X86TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
   bool IsNoTrackIndirectCall = IsIndirectCall && CB->doesNoCfCheck() &&
                                M->getModuleFlag("cf-protection-branch");
   if (IsNoTrackIndirectCall)
+    isTailCall = false;
+
+  // 6l chooses the length of a jump, so one to another function would move
+  // the code after it.
+  if (Subtarget.isTargetKenCC64())
     isTailCall = false;
 
   MachineFunction::CallSiteInfo CSInfo;

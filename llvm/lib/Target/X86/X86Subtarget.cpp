@@ -292,6 +292,8 @@ void X86Subtarget::initSubtargetFeatures(StringRef CPU, StringRef TuneCPU,
   // following the i386 psABI, while on Illumos it is always 16 bytes.
   if (StackAlignOverride)
     stackAlignment = *StackAlignOverride;
+  else if (isTargetKenCC64())
+    stackAlignment = Align(8);
   else if (isTargetDarwin() || isTargetLinux() || isTargetKFreeBSD() ||
            isTargetHurd() || Is64Bit)
     stackAlignment = Align(16);

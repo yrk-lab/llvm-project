@@ -415,7 +415,8 @@ public:
 
     PAuthTest,
     MTIA,
-    LastEnvironmentType = MTIA
+    KenCC, // Objects the Plan 9 compilers and linkers (6c, 6l) can use
+    LastEnvironmentType = KenCC
   };
   enum ObjectFormatType {
     UnknownObjectFormat,
@@ -858,6 +859,12 @@ public:
 
   /// Plan 9 (9front): static a.out(6) executables made from ELF objects.
   bool isOSPlan9() const { return getOS() == Triple::Plan9; }
+
+  /// Plan 9 with the calling convention of its own compilers (6c), for
+  /// objects that its own linkers (6l) link.
+  bool isPlan9KenCC() const {
+    return isOSPlan9() && getEnvironment() == Triple::KenCC;
+  }
 
   /// Tests whether the OS is QURT.
   bool isOSQurt() const { return getOS() == Triple::QURT; }

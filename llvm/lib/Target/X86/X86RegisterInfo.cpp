@@ -82,6 +82,11 @@ X86RegisterInfo::X86RegisterInfo(const Triple &TT)
     StackPtr = Use64BitReg ? X86::RSP : X86::ESP;
     FramePtr = Use64BitReg ? X86::RBP : X86::EBP;
     BasePtr = Use64BitReg ? X86::RBX : X86::EBX;
+    // 6c passes the first argument in RBP.
+    if (TT.isPlan9KenCC()) {
+      FramePtr = X86::RBX;
+      BasePtr = X86::R12;
+    }
   } else {
     SlotSize = 4;
     StackPtr = X86::ESP;
@@ -363,6 +368,10 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
     break;
   }
 
+  // 6c saves all registers in the caller.
+  if (Subtarget.isTargetKenCC64())
+    return CSR_NoRegs_SaveList;
+
   if (Is64Bit) {
     bool IsSwiftCC = Subtarget.getTargetLowering()->supportSwiftError() &&
                      F.getAttributes().hasAttrSomewhere(Attribute::SwiftError);
@@ -508,6 +517,9 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
     break;
   }
 
+  if (Subtarget.isTargetKenCC64())
+    return CSR_NoRegs_RegMask;
+
   // Unlike getCalleeSavedRegs(), we don't have MMI so we can't check
   // callsEHReturn().
   if (Is64Bit) {
@@ -589,7 +601,8 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
           SMLoc(),
           "Frame pointer clobbered by function invoke is not supported.");
 
-    for (const MCPhysReg &SubReg : subregs_inclusive(X86::RBP))
+    MCRegister FP = Is64Bit ? getX86SubSuperRegister(FramePtr, 64) : X86::RBP;
+    for (const MCPhysReg &SubReg : subregs_inclusive(FP))
       Reserved.set(SubReg);
   }
 
@@ -675,6 +688,14 @@ BitVector X86RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   }
 
   if (MF.getFunction().getCallingConv() == CallingConv::GRAAL) {
+    for (MCRegAliasIterator AI(X86::R14, this, true); AI.isValid(); ++AI)
+      Reserved.set(*AI);
+    for (MCRegAliasIterator AI(X86::R15, this, true); AI.isValid(); ++AI)
+      Reserved.set(*AI);
+  }
+
+  // The Plan 9 kernel keeps its extern register variables in R14 and R15.
+  if (ST.isTargetKenCC64()) {
     for (MCRegAliasIterator AI(X86::R14, this, true); AI.isValid(); ++AI)
       Reserved.set(*AI);
     for (MCRegAliasIterator AI(X86::R15, this, true); AI.isValid(); ++AI)
@@ -777,7 +798,7 @@ bool X86RegisterInfo::isFixedRegister(const MachineFunction &MF,
 
   // Don't use the frame pointer if it's being used.
   const X86FrameLowering &TFI = *getFrameLowering(MF);
-  if (TFI.hasFP(MF) && TRI.isSuperOrSubRegisterEq(X86::RBP, PhysReg))
+  if (TFI.hasFP(MF) && TRI.isSuperOrSubRegisterEq(TRI.getFrameRegister(MF), PhysReg))
     return true;
 
   return X86GenRegisterInfo::isFixedRegister(MF, PhysReg);
@@ -832,6 +853,9 @@ bool X86RegisterInfo::hasBasePointer(const MachineFunction &MF) const {
   // reference locals while also adjusting the stack pointer.  When we can't
   // use both the SP and the FP, we need a separate base pointer register.
   bool CantUseFP = hasStackRealignment(MF);
+  // 6c's callees save nothing, so spillFPBP moves SP in the middle.
+  if (CantUseFP && MF.getSubtarget<X86Subtarget>().isTargetKenCC64())
+    return true;
   return CantUseFP && CantUseSP(MFI);
 }
 
@@ -849,7 +873,7 @@ bool X86RegisterInfo::canRealignStack(const MachineFunction &MF) const {
 
   // If a base pointer is necessary.  Check that it isn't too late to reserve
   // it.
-  if (CantUseSP(MFI))
+  if (CantUseSP(MFI) || MF.getSubtarget<X86Subtarget>().isTargetKenCC64())
     return MRI->canReserveReg(BasePtr);
   return true;
 }

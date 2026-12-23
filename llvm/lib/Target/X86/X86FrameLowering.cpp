@@ -88,6 +88,10 @@ X86FrameLowering::X86FrameLowering(const X86Subtarget &STI,
 }
 
 bool X86FrameLowering::hasReservedCallFrame(const MachineFunction &MF) const {
+  // 6c's calls clobber the frame pointer, so spillFPBP pushes it around them,
+  // above the arguments.
+  if (STI.isTargetKenCC64() && hasFP(MF))
+    return false;
   return !MF.getFrameInfo().hasVarSizedObjects() &&
          !MF.getInfo<X86MachineFunctionInfo>()->getHasPushSequences() &&
          !MF.getInfo<X86MachineFunctionInfo>()->hasPreallocatedCall();
@@ -336,9 +340,10 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
   }
 
   while (Offset) {
-    if (Offset == SlotSize) {
+    if (Offset == SlotSize && !STI.isTargetKenCC64()) {
       // Use push / pop for slot sized adjustments as a size optimization. We
-      // need to find a dead register when using pop.
+      // need to find a dead register when using pop.  (elf2obj looks for a sub
+      // to tell Plan 9's debuggers the frame size.)
       unsigned Reg = isSub ? (unsigned)(Is64Bit ? X86::RAX : X86::EAX)
                            : TRI->findDeadCallerSavedReg(MBB, MBBI);
       if (Reg) {
@@ -1490,7 +1495,8 @@ bool X86FrameLowering::has128ByteRedZone(const MachineFunction &MF) const {
          "MF used frame lowering for wrong subtarget");
   const Function &Fn = MF.getFunction();
   const bool IsWin64CC = STI.isCallingConvWin64(Fn.getCallingConv());
-  return Is64Bit && !IsWin64CC && !Fn.hasFnAttribute(Attribute::NoRedZone);
+  return Is64Bit && !IsWin64CC && !STI.isTargetKenCC64() &&
+         !Fn.hasFnAttribute(Attribute::NoRedZone);
 }
 
 /// Return true if we need to use the restricted Windows x64 prologue and
@@ -4690,6 +4696,9 @@ void X86FrameLowering::checkInterferedAccess(
     MachineBasicBlock::reverse_iterator KillMI, bool SpillFP,
     bool SpillBP) const {
   if (DefMI == KillMI)
+    return;
+  // Here the call itself is what clobbers them, after the last access.
+  if (STI.isTargetKenCC64())
     return;
   if (TRI->hasBasePointer(MF)) {
     if (!SpillBP)

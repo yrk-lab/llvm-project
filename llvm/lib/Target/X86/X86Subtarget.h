@@ -343,6 +343,11 @@ public:
 
   bool isTargetWin64() const { return Is64Bit && isOSWindows(); }
 
+  /// The calling convention of Plan 9's 6c.
+  bool isTargetKenCC64() const {
+    return Is64Bit && getTargetTriple().isPlan9KenCC();
+  }
+
   bool isTargetWin32() const { return !Is64Bit && isOSWindows(); }
 
   bool isPICStyleGOT() const { return PICStyle == PICStyles::Style::GOT; }

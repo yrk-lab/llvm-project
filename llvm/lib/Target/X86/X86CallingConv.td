@@ -1083,6 +1083,17 @@ def CC_X86_32 : CallingConv<[
   CCDelegateTo<CC_X86_32_C>
 ]>;
 
+// Plan 9's 6c: the first argument in RBP if it is an integer or a pointer,
+// with a slot on the stack all the same; the others in 8-byte stack slots.
+def CC_X86_64_KenCC : CallingConv<[
+  CCIfByVal<CCPassByVal<8, 8>>,
+  CCIfType<[i1, i8, i16, v1i1], CCPromoteToType<i32>>,
+  CCIfType<[i32, i64], CCCustom<"CC_X86_64_KenCC_First">>,
+  CCIfType<[i32, i64, f16, f32, f64], CCAssignToStack<8, 8>>,
+  CCIfType<[f128, v16i8, v8i16, v4i32, v2i64, v8f16, v4f32, v2f64],
+           CCAssignToStack<16, 8>>
+]>;
+
 // This is the root argument convention for the X86-64 backend.
 def CC_X86_64 : CallingConv<[
   CCIfCC<"CallingConv::GHC", CCDelegateTo<CC_X86_64_GHC>>,
@@ -1104,6 +1115,9 @@ def CC_X86_64 : CallingConv<[
 
   // UEFI uses Win64 CC
   CCIfSubtarget<"isTargetUEFI64()", CCDelegateTo<CC_X86_Win64_C>>,
+
+  // Plan 9's own compilers
+  CCIfSubtarget<"isTargetKenCC64()", CCDelegateTo<CC_X86_64_KenCC>>,
 
   // Otherwise, drop to normal X86-64 CC
   CCDelegateTo<CC_X86_64_C>

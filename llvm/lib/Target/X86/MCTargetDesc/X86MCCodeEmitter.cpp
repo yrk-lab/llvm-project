@@ -629,6 +629,16 @@ void X86MCCodeEmitter::emitMemModRMByte(
     assert(STI.hasFeature(X86::Is64Bit) &&
            "Rip-relative addressing requires 64-bit mode");
     assert(!IndexReg.getReg() && !ForceSIB && "Invalid rip-relative address");
+
+    // 6l relocates absolute addresses only: [disp32] through a SIB byte
+    // without base and index.
+    if (Disp.isExpr() && Ctx.getTargetTriple().isPlan9KenCC()) {
+      emitByte(modRMByte(0, RegOpcodeField, 4), CB);
+      emitSIBByte(0, 4, 5, CB);
+      emitImmediate(Disp, MI.getLoc(), X86::reloc_signed_4byte, false,
+                    StartByte, CB, Fixups);
+      return;
+    }
     emitByte(modRMByte(0, RegOpcodeField, 5), CB);
 
     unsigned Opcode = MI.getOpcode();

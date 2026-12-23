@@ -405,6 +405,19 @@ static bool CC_X86_32_I128_FP128(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
   return true;
 }
 
+/// Plan 9's 6c passes an integer or pointer first argument in RBP and keeps
+/// its stack slot, which the callee may store it into.
+static bool CC_X86_64_KenCC_First(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
+                                  CCValAssign::LocInfo &LocInfo,
+                                  ISD::ArgFlagsTy &ArgFlags, CCState &State) {
+  if (ValNo != 0)
+    return false;
+  MCRegister Reg = State.AllocateReg(LocVT == MVT::i64 ? X86::RBP : X86::EBP);
+  State.AllocateStack(8, Align(8));
+  State.addLoc(CCValAssign::getReg(ValNo, ValVT, Reg, LocVT, LocInfo));
+  return true;
+}
+
 // Provides entry points of CC_X86 and RetCC_X86.
 #define GET_CALLING_CONV_IMPL
 #include "X86GenCallingConv.inc"

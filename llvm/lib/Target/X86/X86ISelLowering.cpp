@@ -20744,7 +20744,9 @@ static SDValue LowerUINT_TO_FP_i64(SDValue Op, const SDLoc &dl,
   static const uint32_t CV0[] = { 0x43300000, 0x45300000, 0, 0 };
   Constant *C0 = ConstantDataVector::get(*Context, CV0);
   auto PtrVT = DAG.getTargetLoweringInfo().getPointerTy(DAG.getDataLayout());
-  SDValue CPIdx0 = DAG.getConstantPool(C0, PtrVT, Align(16));
+  // 6l aligns data to 8 bytes at most.
+  const Align CPAlign(Subtarget.isTargetKenCC64() ? 8 : 16);
+  SDValue CPIdx0 = DAG.getConstantPool(C0, PtrVT, CPAlign);
 
   SmallVector<Constant*,2> CV1;
   CV1.push_back(
@@ -20754,20 +20756,20 @@ static SDValue LowerUINT_TO_FP_i64(SDValue Op, const SDLoc &dl,
     ConstantFP::get(*Context, APFloat(APFloat::IEEEdouble(),
                                       APInt(64, 0x4530000000000000ULL))));
   Constant *C1 = ConstantVector::get(CV1);
-  SDValue CPIdx1 = DAG.getConstantPool(C1, PtrVT, Align(16));
+  SDValue CPIdx1 = DAG.getConstantPool(C1, PtrVT, CPAlign);
 
   // Load the 64-bit value into an XMM register.
   SDValue XR1 =
       DAG.getNode(ISD::SCALAR_TO_VECTOR, dl, MVT::v2i64, Op.getOperand(0));
   SDValue CLod0 = DAG.getLoad(
       MVT::v4i32, dl, DAG.getEntryNode(), CPIdx0,
-      MachinePointerInfo::getConstantPool(DAG.getMachineFunction()), Align(16));
+      MachinePointerInfo::getConstantPool(DAG.getMachineFunction()), CPAlign);
   SDValue Unpck1 =
       getUnpackl(DAG, dl, MVT::v4i32, DAG.getBitcast(MVT::v4i32, XR1), CLod0);
 
   SDValue CLod1 = DAG.getLoad(
       MVT::v2f64, dl, CLod0.getValue(1), CPIdx1,
-      MachinePointerInfo::getConstantPool(DAG.getMachineFunction()), Align(16));
+      MachinePointerInfo::getConstantPool(DAG.getMachineFunction()), CPAlign);
   SDValue XR2F = DAG.getBitcast(MVT::v2f64, Unpck1);
   // TODO: Are there any fast-math-flags to propagate here?
   SDValue Sub = DAG.getNode(ISD::FSUB, dl, MVT::v2f64, XR2F, CLod1);
@@ -26629,7 +26631,7 @@ SDValue X86TargetLowering::LowerVASTART(SDValue Op, SelectionDAG &DAG) const {
   const Value *SV = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
   SDLoc DL(Op);
 
-  if (!Subtarget.is64Bit() ||
+  if (!Subtarget.is64Bit() || Subtarget.isTargetKenCC64() ||
       Subtarget.isCallingConvWin64(MF.getFunction().getCallingConv())) {
     // vastart just stores the address of the VarArgsFrameIndex slot into the
     // memory location argument.
