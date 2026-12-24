@@ -158,8 +158,15 @@ next one needs (ROOT=/dir installs elsewhere):
     kencc    libc++ for programs that mix with 6c's objects
     llvm     clang, ld.lld and llvm-ar
 
-The first four take 6 minutes with 4 processors and llvm about 3 hours.
-The clang, ld.lld and llvm-ar that were there are kept as *.old.
+In a virtual machine with 4 processors the first four took 6 minutes
+and llvm, with NPROC=3, five and a half hours.  The build adds 1.2 GB to
+the checkout.  The clang, ld.lld and llvm-ar that were there are kept as
+*.old.
+
+Three clangs at once need about 2 GB for programs, and run out with
+less ("Insufficient physical memory"): lower NPROC, or have the kernel
+keep less for itself, as with *kernelpercent=15 in plan9.ini on a
+machine of 2.7 GB.  mk goes on where it stopped.
 
 The directories of the checkout that this reads are llvm, clang, lld,
 cmake, third-party, libc, libcxx, libcxxabi, libunwind, compiler-rt,

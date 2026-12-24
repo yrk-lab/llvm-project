@@ -233,7 +233,7 @@ CMAKE_E = {
     "touch_nocreate": "touch -c",
     "copy": "cp",
     "copy_if_different": "cp",
-    "create_symlink": "cp",
+    "create_symlink": None,
     "cmake_symlink_executable": "cp",
     "echo": "echo",
 }
@@ -269,10 +269,11 @@ def to_rc(cmd, cmake):
                 out.append("rm -f " + " ".join(rcquote(a) for a in args))
                 continue
             if sub == "create_symlink":
-                # no symlinks on Plan 9: copy the file (relative to
-                # the link's directory, as a symlink would be)
-                src, dst = args
-                out.append("cp %s %s" % (rcquote(os.path.join(os.path.dirname(dst), src)), rcquote(dst)))
+                # clang++, ld64.lld and such: other names of a program
+                # just linked.  Plan 9 has no symlinks, each copy would
+                # be 100 MB, and nothing here uses or installs them.
+                if out and out[-1].startswith("cd "):
+                    out.pop()
                 continue
             if sub == "cmake_symlink_executable":
                 # the versioned executable and its plain name: a copy
