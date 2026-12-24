@@ -1,9 +1,9 @@
 #!/bin/sh
 # Cross build libc++ for C++ that mixes with the system's own compilers
-# (--target=x86_64-unknown-plan9-kencc), with this tree's clang, and
+# (--target=...-unknown-plan9-kencc), with this tree's clang, and
 # install it into the sysroot; interop.md describes it:
 #
-#	plan9/build-kencc-cxx.sh root bindir builddir
+#	[objtype=arm64] plan9/build-kencc-cxx.sh root bindir builddir
 #
 # root: the 9front tree (sysroot); bindir: clang, elf2obj and llvm-ar;
 # builddir: where to build.  libc++, libc++abi and the C runtime under
@@ -12,7 +12,12 @@ set -e
 root=$1
 bin=$2
 build=$3
-objtype=amd64
+objtype=${objtype:-amd64}
+case $objtype in
+amd64)	target=x86_64-unknown-plan9-kencc O=6;;
+arm64)	target=aarch64-unknown-plan9-kencc O=7;;
+*)	echo "no clang for $objtype" >&2; exit 1;;
+esac
 src=$(cd "$(dirname "$0")/.." && pwd)
 inc=$root/sys/include/clang/kencc-c++
 lib=$root/$objtype/lib/clang/kencc
@@ -45,6 +50,8 @@ cmake -G Ninja -S "$src/runtimes" -B "$build" \
 	-DLIBCXX_INSTALL_INCLUDE_DIR="$inc/v1" \
 	-DLIBCXX_INSTALL_INCLUDE_TARGET_DIR="$root/$objtype/include/clang/kencc-c++/v1" \
 	-DCMAKE_INSTALL_PREFIX="$build/install"
+# tools/mknative.py takes the build files and the generated code from here
+[ "$configure" != only ] || exit 0
 # ninja doesn't know that a new compiler makes new objects
 if [ -f "$lib/libc++.a" ] && [ "$bin/clang" -nt "$lib/libc++.a" ]; then
 	ninja -C "$build" -t clean
@@ -52,28 +59,28 @@ fi
 ninja -C "$build" -k 0 ${jobs:+-j $jobs} cxx cxxabi
 ninja -C "$build" install-cxx-headers install-cxxabi-headers
 
-cc="$bin/clang --target=x86_64-unknown-plan9-kencc --sysroot=$root -O2"
+cc="$bin/clang --target=$target --sysroot=$root -O2"
 for f in "$src"/plan9/cxx/rt/*.c; do
-	o=$build/rt/$(basename "$f" .c).6
+	o=$build/rt/$(basename "$f" .c).$O
 	case $f in
 	*/libthread.c)	$cc -I "$root/sys/src/libthread" -c "$f" -o "$o";;
 	*/langinfo.c)	$cc -isystem "$inc/c" -c "$f" -o "$o";;
 	*)	$cc -Wno-c23-extensions -c "$f" -o "$o";;
 	esac
 done
-$cc -isystem "$inc/c" -c "$src/compiler-rt/lib/builtins/emutls.c" -o "$build/rt/emutls.6"
+$cc -isystem "$inc/c" -c "$src/compiler-rt/lib/builtins/emutls.c" -o "$build/rt/emutls.$O"
 for f in udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
 	floatuntidf floatuntisf fixdfti fixunsdfti fixsfti fixunssfti; do
-	$cc -c "$src/compiler-rt/lib/builtins/$f.c" -o "$build/rt/$f.6"
+	$cc -c "$src/compiler-rt/lib/builtins/$f.c" -o "$build/rt/$f.$O"
 done
 
 # the function-local statics' guards and thread_local's destructors are
 # cxx/rt/thread.c's, and the threads' caught exceptions unwind.c's
-mv "$build/rt/callmain.6" "$lib/"
+mv "$build/rt/callmain.$O" "$lib/"
 mkdir -p "$root/rc/bin"
 cp "$src/plan9/cxx/c++l" "$root/rc/bin/"
 cp "$src/plan9/cxx/clang++" "$root/rc/bin/"
 rm -f "$lib/libc++.a"
-"$bin/llvm-ar" rcs "$lib/libc++.a" "$build"/rt/*.6 $(find "$build/libcxx" "$build/libcxxabi" \
+"$bin/llvm-ar" rcs "$lib/libc++.a" "$build"/rt/*.$O $(find "$build/libcxx" "$build/libcxxabi" \
 	-name '*.o' ! -name 'cxa_guard.*' ! -name 'cxa_thread_atexit.*' \
 	! -name 'cxa_exception_storage.*' ! -path '*experimental*' | sort)

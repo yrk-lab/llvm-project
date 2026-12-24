@@ -23,9 +23,9 @@
  * thread or crash under one still running; and as an atexit function
  * of main's, for a program that calls exits.
  *
- * onstack lays out launcher's frame as 6c passes arguments, on the
- * stack.  6c's longjmp returns through the pc it puts at j[JMPBUFSP], a
- * word higher: Ljsp is how many words that is below the first argument.
+ * onstack lays out launcher's frame as the Plan 9 compilers pass
+ * arguments.  Above j[JMPBUFSP] is a word for the return pc, on amd64 two,
+ * then the first argument's, then the second's.
  */
 #include <u.h>
 #include <libc.h>
@@ -36,11 +36,18 @@ enum
 	Nprocs		= 256,		/* running at once */
 	Mainstack	= 16*1024*1024,
 	Procstack	= 4*1024*1024,
-	Ljsp		= 2,		/* amd64 */
 };
 
+typedef struct Start Start;
 typedef struct Launch Launch;
 typedef struct Fork Fork;
+
+/* what to run on a new stack, at the top of it */
+struct Start
+{
+	void	(*f)(void*);
+	void	*arg;
+};
 
 /* a new process's work, run on its stack in shared memory */
 struct Launch
@@ -119,9 +126,9 @@ droppid(int pid)
 
 /* run f(arg) on the stack stk[size], as libthread starts its threads; f does not return */
 static void
-launcher(int, void (*f)(void*), void *arg)
+launcher(int, Start *s)
 {
-	(*f)(arg);
+	(*s->f)(s->arg);
 	abort();
 }
 
@@ -130,18 +137,19 @@ onstack(uchar *stk, ulong size, void (*f)(void*), void *arg)
 {
 	jmp_buf j;
 	uintptr *tos;
+	Start *s;
 
-	/*
-	 * launcher's frame in words of a pointer's size: its arguments,
-	 * the first one's word, and under them the return pc's.  j[JMPBUFSP]
-	 * is Ljsp words under the first argument's (above).
-	 */
-	tos = (uintptr*)&stk[size & ~7];
-	*--tos = (uintptr)arg;
-	*--tos = (uintptr)f;
+	/* the second argument twice, for one word of return pc and for two */
+	s = (Start*)((uintptr)&stk[size] & ~(uintptr)15) - 1;
+	s->f = f;
+	s->arg = arg;
+	tos = (uintptr*)s;
+	*--tos = (uintptr)s;
+	*--tos = (uintptr)s;
+	*--tos = 0;
 	*--tos = 0;
 	j[JMPBUFPC] = (uintptr)launcher + JMPBUFDPC;
-	j[JMPBUFSP] = (uintptr)tos - Ljsp*sizeof(uintptr);
+	j[JMPBUFSP] = (uintptr)tos;
 	longjmp(j, 1);
 }
 

@@ -1,7 +1,7 @@
 #!/bin/rc
-# c++l [-o out] [6l's options] file...
+# c++l [-o out] [the linker's options] file...
 #
-# Link a C++ program with 6l.  6l doesn't know constructors, so link
+# Link a C++ program with 6l or 7l.  They don't know constructors, so link
 # once, see in the result which objects' tables of constructors came
 # along (elf2obj names them _init_array_priority_...), and link again with
 # a list of them.
