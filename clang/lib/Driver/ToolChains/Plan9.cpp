@@ -33,7 +33,7 @@ using namespace llvm::opt;
 //
 //   sys/include/clang/kencc          headers clang needs changed
 //   <objtype>/include, sys/include   the system's
-//   <objtype>/bin/6l                 the linker
+//   <objtype>/bin/6l, 7l             the linker
 
 StringRef Plan9::getObjtype(const llvm::Triple &T) {
   switch (T.getArch()) {
@@ -121,8 +121,9 @@ void Plan9::addClangTargetOptions(const ArgList &DriverArgs,
   // elf2obj makes a TEXT or GLOBL of each section.
   CC1Args.push_back("-ffunction-sections");
   CC1Args.push_back("-fdata-sections");
-  // Addresses that are right for programs and for the kernel.
-  if (!DriverArgs.hasArg(options::OPT_mcmodel_EQ))
+  // Addresses that are right for programs and for the kernel.  On arm64 they
+  // are 7l's to make, and the backend's default suits it.
+  if (getTriple().isX86_64() && !DriverArgs.hasArg(options::OPT_mcmodel_EQ))
     CC1Args.push_back("-mcmodel=kernel");
   if (!DriverArgs.hasArg(options::OPT_fno_omit_frame_pointer))
     CC1Args.push_back("-mframe-pointer=none");
@@ -220,7 +221,7 @@ void tools::plan9::KenCC::ConstructJob(Compilation &C, const JobAction &JA,
       ElfOutput, Output));
 }
 
-// 6l: the objects name the libraries they want (#pragma lib).
+// 6l or 7l: the objects name the libraries they want (#pragma lib).
 static void constructKenCCLink(Compilation &C, const JobAction &JA,
                                const Tool &T, const toolchains::Plan9 &TC,
                                const InputInfo &Output,
@@ -238,13 +239,14 @@ static void constructKenCCLink(Compilation &C, const JobAction &JA,
     if (II.isFilename())
       CmdArgs.push_back(II.getFilename());
 
-  // c++l (plan9/cxx) runs 6l, with the constructors and libc++.
+  // c++l (plan9/cxx) runs the linker, with the constructors and libc++.
   bool CXX = TC.getDriver().CCCIsCXX() &&
              !Args.hasArg(options::OPT_nostdlib, options::OPT_nostdlibxx);
-  std::string Path =
-      sysrootPath(TC.getDriver(), CXX ? "rc/bin/c++l" : "bin/6l");
+  StringRef Ld = TC.getTriple().isAArch64() ? "7l" : "6l";
+  std::string Path = sysrootPath(
+      TC.getDriver(), CXX ? "rc/bin/c++l" : (Twine("bin/") + Ld).str());
   if (!TC.getVFS().exists(Path))
-    Path = TC.GetProgramPath(CXX ? "c++l" : "6l");
+    Path = TC.GetProgramPath(CXX ? "c++l" : Ld.data());
   C.addCommand(std::make_unique<Command>(JA, T, ResponseFileSupport::None(),
                                          Args.MakeArgString(Path), CmdArgs,
                                          Inputs, Output));

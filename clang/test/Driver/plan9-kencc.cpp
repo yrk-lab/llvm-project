@@ -35,3 +35,19 @@
 // RUN:   | FileCheck --check-prefix=LINKC %s
 // LINKCXX: c++l" "-o" "prog" "{{.*}}.6"
 // LINKC:   6l"
+
+// On arm64 it is 7c and 7l, whose char is signed too, and there is no kernel
+// code model.
+// RUN: %clangxx -### --target=aarch64-unknown-plan9-kencc --sysroot=/root9 \
+// RUN:   -c %s 2>&1 | FileCheck --check-prefix=ARM64 %s
+// ARM64:      "-cc1"
+// ARM64-NOT:  "-mcmodel=kernel"
+// ARM64-NOT:  "-fno-signed-char"
+// ARM64:      "-internal-isystem" "/root9{{/|\\\\}}arm64/include/clang/kencc-c++/v1"
+// ARM64:      "-internal-externc-isystem" "/root9{{/|\\\\}}arm64/include"
+// ARM64:      "-exception-model=sjlj"
+// ARM64:      elf2obj"{{.*}} "{{[^"]*}}.7"
+// RUN: touch %t.7
+// RUN: %clang -### --target=aarch64-unknown-plan9-kencc %t.7 2>&1 \
+// RUN:   | FileCheck --check-prefix=LINK7 %s
+// LINK7: 7l"

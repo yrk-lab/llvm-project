@@ -152,6 +152,8 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
       Kind = AArch64ABIKind::DarwinPCS;
     else if (Triple.isOSWindows())
       return createWindowsAArch64TargetCodeGenInfo(CGM, AArch64ABIKind::Win64);
+    else if (Triple.isPlan9KenCC())
+      return createKenCCTargetCodeGenInfo(CGM);
     else if (Target.getABI() == "aapcs-soft")
       Kind = AArch64ABIKind::AAPCSSoft;
 
@@ -283,7 +285,7 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
       return createWinX86_64TargetCodeGenInfo(CGM, AVXLevel);
     case llvm::Triple::Plan9:
       if (Triple.isPlan9KenCC())
-        return createKenCCX86_64TargetCodeGenInfo(CGM);
+        return createKenCCTargetCodeGenInfo(CGM);
       return createX86_64TargetCodeGenInfo(CGM, AVXLevel);
     default:
       return createX86_64TargetCodeGenInfo(CGM, AVXLevel);

@@ -1167,7 +1167,8 @@ public:
       this->PtrDiffType = TargetInfo::SignedLongLong;
       this->IntPtrType = TargetInfo::SignedLongLong;
     }
-    // 6l aligns nothing to more than 8 bytes, nor does 6c the stack.
+    // 6l aligns nothing to more than 8 bytes, nor does 6c the stack.  7l and
+    // 7c do, but a structure is the same on both.
     if (Triple.isPlan9KenCC()) {
       this->SuitableAlign = this->MaxVectorAlign = 64;
       this->Int128Align = 64;
@@ -1179,6 +1180,11 @@ public:
     if (this->getTriple().isPlan9KenCC())
       return TargetInfo::CharPtrBuiltinVaList;
     return Target::getBuiltinVaListKind();
+  }
+
+  // For the unwinder's __builtin_longjmp.
+  bool hasSjLjLowering() const override {
+    return this->getTriple().isPlan9KenCC() || Target::hasSjLjLowering();
   }
 };
 

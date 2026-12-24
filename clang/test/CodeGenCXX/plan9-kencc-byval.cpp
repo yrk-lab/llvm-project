@@ -1,6 +1,7 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-plan9-kencc -emit-llvm -o - %s | FileCheck %s
+// RUN: %clang_cc1 -triple aarch64-unknown-plan9-kencc -emit-llvm -o - %s | FileCheck %s
 
-// A struct is copied into the argument area, as 6c does, but a class with a
+// A struct is copied into the argument area, as 6c and 7c do, but a class with a
 // copy constructor or a destructor is passed by address, as C++ has to.
 
 struct Plain { void *p; int n; };

@@ -620,7 +620,7 @@ std::unique_ptr<TargetCodeGenInfo>
 createWinX86_64TargetCodeGenInfo(CodeGenModule &CGM, X86AVXABILevel AVXLevel);
 
 std::unique_ptr<TargetCodeGenInfo>
-createKenCCX86_64TargetCodeGenInfo(CodeGenModule &CGM);
+createKenCCTargetCodeGenInfo(CodeGenModule &CGM);
 
 std::unique_ptr<TargetCodeGenInfo>
 createXCoreTargetCodeGenInfo(CodeGenModule &CGM);

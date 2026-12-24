@@ -6718,7 +6718,7 @@ const char *Driver::GetNamedOutputPath(Compilation &C, const JobAction &JA,
     // Plan 9 names objects after the architecture.
     if (JA.getType() == types::TY_Object &&
         C.getDefaultToolChain().getTriple().isPlan9KenCC())
-      Suffix = "6";
+      Suffix = C.getDefaultToolChain().getTriple().isAArch64() ? "7" : "6";
 
     std::string::size_type End = std::string::npos;
     if (!types::appendSuffixForType(JA.getType()))
