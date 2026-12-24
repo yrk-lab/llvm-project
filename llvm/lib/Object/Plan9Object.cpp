@@ -6,9 +6,10 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// The format is the one of 6.out.h and libmach's 6obj.c: a stream of
-// instructions, each a 2-byte opcode, a line number and two addresses, with
-// ANAME records that bind a small number to a symbol's name.
+// The formats are those of 6.out.h and 7.out.h, and of libmach's 6obj.c and
+// 7obj.c: a stream of instructions, each a 2-byte opcode, a line number and two
+// addresses or three, with ANAME records that bind a small number to a symbol's
+// name.
 //
 //===----------------------------------------------------------------------===//
 
@@ -38,12 +39,42 @@ enum : unsigned {
   T_SCONST = 1 << 5,
   T_64 = 1 << 6,
 };
+
+/// The same for arm64.
+enum : unsigned {
+  A7TEXT = 309,
+  A7GLOBL = 311,
+  A7NAME = 313,
+  A7SIGNAME = 320,
+
+  D7_EXTERN = 2,
+  D7_BRANCH = 6,
+  D7_OREG,
+  D7_XPRE,
+  D7_XPOST,
+  D7_CONST,
+  D7_DCONST,
+  D7_FCONST,
+  D7_SCONST,
+  D7_SPR = 18,
+  D7_FILE = 19,
+  D7_SHIFT = 22,
+  D7_EXTREG = 27,
+  D7_ROFF = 28,
+
+  FROM3 = 0x40, // in the byte after the opcode: there is a third address
+};
 } // namespace
+
+static bool isArm64Object(StringRef Buf) {
+  const char Magic[] = {char(A7NAME & 0xff), A7NAME >> 8, D7_FILE, 1, '<'};
+  return Buf.starts_with(StringRef(Magic, sizeof(Magic)));
+}
 
 bool object::isPlan9Object(StringRef Buf) {
   // The first record names the source file.
   const char Magic[] = {char(ANAME), 0, char(D_FILE), 1, '<'};
-  return Buf.starts_with(StringRef(Magic, sizeof(Magic)));
+  return Buf.starts_with(StringRef(Magic, sizeof(Magic))) || isArm64Object(Buf);
 }
 
 /// Skip an address; return the number of its symbol, 0 if it has none.
@@ -63,7 +94,38 @@ static unsigned skipAddr(const DataExtractor &DE, DataExtractor::Cursor &C) {
   return Sym;
 }
 
+static unsigned skipArm64Addr(const DataExtractor &DE,
+                              DataExtractor::Cursor &C) {
+  unsigned Type = DE.getU8(C);
+  DE.skip(C, 1); // register
+  unsigned Sym = DE.getU8(C);
+  DE.skip(C, 1); // the symbol's type
+  switch (Type) {
+  case D7_BRANCH:
+  case D7_OREG:
+  case D7_XPRE:
+  case D7_XPOST:
+  case D7_CONST:
+  case D7_SPR:
+  case D7_SHIFT:
+  case D7_EXTREG:
+  case D7_ROFF:
+    DE.skip(C, 4);
+    break;
+  case D7_DCONST:
+  case D7_FCONST:
+  case D7_SCONST:
+    DE.skip(C, 8);
+    break;
+  }
+  return Sym;
+}
+
 Expected<std::vector<Plan9Symbol>> object::getPlan9Symbols(StringRef Buf) {
+  const bool Arm64 = isArm64Object(Buf);
+  const unsigned Text = Arm64 ? A7TEXT : ATEXT;
+  const unsigned Globl = Arm64 ? A7GLOBL : AGLOBL;
+  const unsigned SigName = Arm64 ? A7SIGNAME : ASIGNAME;
   std::vector<Plan9Symbol> Syms;
   StringSet<> Seen;
   StringRef Names[256];
@@ -72,22 +134,33 @@ Expected<std::vector<Plan9Symbol>> object::getPlan9Symbols(StringRef Buf) {
 
   while (C && !DE.eof(C)) {
     unsigned Op = DE.getU16(C);
-    if (Op == ANAME || Op == ASIGNAME) {
-      if (Op == ASIGNAME)
+    if (Op == (Arm64 ? A7NAME : ANAME) || Op == SigName) {
+      if (Op == SigName)
         DE.skip(C, 4);
       unsigned Type = DE.getU8(C);
       unsigned Num = DE.getU8(C);
       StringRef Name = DE.getCStrRef(C);
       if (C)
-        Names[Num] = Type == D_EXTERN ? Name : StringRef();
+        Names[Num] =
+            Type == (Arm64 ? D7_EXTERN : D_EXTERN) ? Name : StringRef();
       continue;
     }
-    DE.skip(C, 4); // line number
-    unsigned Sym = skipAddr(DE, C);
-    skipAddr(DE, C);
-    if (C && (Op == ATEXT || Op == AGLOBL) && !Names[Sym].empty() &&
+    unsigned Sym;
+    if (Arm64) {
+      unsigned Reg = DE.getU8(C);
+      DE.skip(C, 4); // line number
+      Sym = skipArm64Addr(DE, C);
+      if (Reg & FROM3)
+        skipArm64Addr(DE, C);
+      skipArm64Addr(DE, C);
+    } else {
+      DE.skip(C, 4); // line number
+      Sym = skipAddr(DE, C);
+      skipAddr(DE, C);
+    }
+    if (C && (Op == Text || Op == Globl) && !Names[Sym].empty() &&
         Seen.insert(Names[Sym]).second)
-      Syms.push_back({Op == ATEXT ? 'T' : 'D', Names[Sym]});
+      Syms.push_back({Op == Text ? 'T' : 'D', Names[Sym]});
   }
   if (!C)
     return C.takeError();
