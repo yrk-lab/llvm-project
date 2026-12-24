@@ -1,10 +1,17 @@
-# Mixing clang with 6c and 6l
+# Mixing clang with 6c and 6l, or 7c and 7l
 
-On amd64 clang can stand in for 6c: it writes .6 files that 6l links with
-6c's own and with the system's libraries.
+On amd64 and arm64 clang can stand in for the system's compiler: it writes
+.6 or .7 files that 6l or 7l links with 6c's or 7c's own and with the
+system's libraries.
 
     clang --target=x86_64-unknown-plan9-kencc -O2 -c -o x.6 x.c
     6l -o x x.6 y.6
+
+    clang --target=aarch64-unknown-plan9-kencc -O2 -c -o x.7 x.c
+    7l -o x x.7 y.7
+
+What follows is written for amd64.  All of it holds for arm64 with 7c and
+7l in place of 6c and 6l, but for what "arm64" below says.
 
 llvm-ar reads and writes Plan 9 archives of such files, and 6l, ar and
 nm read what it writes.
@@ -116,22 +123,52 @@ Anything it cannot express is an error, never a guess.
   use BX, and the backend's separate base pointer moves from BX to R12.
 
 
+## arm64
+
+What 7c does at a call:
+
+- The first argument goes in R0 if it is an integer or a pointer, and has
+  a slot at 8(SP) too, which the callee may store into.  0(SP) is for the
+  link register of the function that is called.
+- The other arguments follow in 8-byte slots, floating point ones too.
+  Structs are copied there, rounded up to 8 bytes.
+- Results are in R0 and F0, and a struct's goes through a hidden pointer
+  that is passed as the first argument.
+- The callee preserves only SP.  R26 to R28 are left alone.
+
+A .7 file made by clang holds WORDs, but for what 7l has to see:
+
+- A call is a BL and a symbol's address a MOV $sym+off(SB), which 7l makes
+  with one instruction, as in the ELF object, so offsets inside a function
+  hold.
+- The instructions that make the frame and leave it are 7l's.
+- Data becomes DATA and GLOBL, as on amd64.
+
+What clang avoids:
+
+- ADRP and the global offset table: every address is one ADR.
+- Variables merged into one, as 7l knows each by one name.
+- X29 as a frame pointer, unless the size of the frame isn't known when
+  compiling, or a variable is aligned to more than SP is.  It is the
+  function's own then, so callers save it around calls.
+
+
 ## Where it is in LLVM
 
-The triple x86_64-unknown-plan9-kencc (isPlan9KenCC, isTargetKenCC64)
-selects:
+The triples x86_64-unknown-plan9-kencc and aarch64-unknown-plan9-kencc
+(isPlan9KenCC, isTargetKenCC64 and isTargetKenCC) select:
 
 - the data layout: vectors and the stack aligned to 8;
 - the calling convention, for calls in the source and for the ones the
   backend makes itself, such as memmove;
 - an empty list of preserved registers, with R14 and R15 reserved;
-- the absolute address form in the x86 encoder;
+- the absolute address form in the x86 encoder, and on arm64 ADR;
 - in clang, how structs are laid out, passed and returned;
 - in the driver, the language options, the system's headers, elf2obj,
-  and 6l for linking.
+  and 6l or 7l for linking.
 
 The archive format is in llvm/lib/Object: Plan9Object.cpp takes the
-symbol names out of a .6 file.
+symbol names out of a .6 or .7 file.
 
 
 ## Archives
@@ -241,6 +278,8 @@ plan9/build-kencc-cxx.sh cross builds and installs all of it:
 
     plan9/build-kencc-cxx.sh $root build/bin build-kencc-cxx
 
+On Plan 9 itself mk kencc in this directory does (see README.md).
+
 
 ## Tests
 
@@ -251,6 +290,8 @@ test/kencc holds programs to build with 6c and clang and mix:
   6c's output;
 - embed.c: unnamed members;
 - dyn.c: alloca and variable length arrays;
+- frame.c and framec.c: frames that are large, aligned or of a size known
+  only when running, setjmp, and calls that change every register;
 - crash.c: a crash below libc's qsort, for acid's stack trace;
 - mix.cc and mixc.c: C++ with libc++, 6c's objects, libbio and, given an
   argument, libdraw;
@@ -273,10 +314,10 @@ named plan9-*.
 
 Beyond these, clang compiles all 155 single-file commands in
 /sys/src/cmd, and they link with a libc and libbio whose C members are
-clang's too.  36 of them were compared with the system's own; all
-print the same but ar, which ends a 16-character name with whatever
-follows it on the stack.  clang running on 9front builds grep, diff,
-gzip, bzip2, mk and rc through their own mkfiles.
+clang's too, on arm64 as well.  36 of them were compared with the
+system's own; all print the same but ar, which ends a 16-character name
+with whatever follows it on the stack.  clang running on 9front builds
+grep, diff, gzip, bzip2, mk and rc through their own mkfiles.
 
 Larger programs were built the same way and run next to 6c's builds:
 minigl (an OpenGL subset), GLQuake and Warzone 2100, with up to 200 files,
@@ -293,4 +334,5 @@ looks as it does when built with edg9, and it builds on 9front too.
 
 - ld.lld reading .6 files.  ld.lld would need 6l's instruction selection
   and encoding.  6l does the linking when the two are mixed.
-- Other architectures.  Their linkers need the same study first.
+- Architectures other than amd64 and arm64.  Their linkers need the same
+  study first.

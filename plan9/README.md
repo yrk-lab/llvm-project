@@ -8,10 +8,11 @@ what those programs need at run time. The goal is a clang that runs on
 
 On Plan 9 itself the sysroot is /, and the target is the default.
 
-On amd64 there is a second mode, --target=x86_64-unknown-plan9-kencc,
-in which clang writes Plan 9 object files that 6l links with 6c's and
-with the system's own libraries.  It is described in interop.md; the
-rest of this file is about the first mode.
+There is a second mode, --target=x86_64-unknown-plan9-kencc or
+aarch64-unknown-plan9-kencc, in which clang writes Plan 9 object files
+that 6l or 7l links with 6c's or 7c's and with the system's own
+libraries.  It is described in interop.md; the rest of this file is
+about the first mode, which is for amd64 only.
 
 
 ## How a program is made
@@ -102,6 +103,10 @@ scanf convert the format and use the byte functions.
     elf2aout/      the ELF to a.out converter
     elf2obj/       the ELF to .6 converter, for mixing with 6c
     kencc/         a header for that mode
+    cxx/           its C++ library
+    native/        what cmake and Python make elsewhere, for Plan 9
+    tools/         the scripts that make native/
+    mkfile         builds and installs all of it on Plan 9
     lib/           linker scripts, one per architecture
     ape/           APE for clang:
       mkfile         builds libap.a from 9front's /sys/src/ape/lib/ap
@@ -133,22 +138,42 @@ clang's own headers go in /$objtype/lib/clang/<major version> (the
 build directory's lib/clang/<version>/include): on Plan 9 clang runs
 as /bin/clang, a union, so it is configured with that absolute path.
 
-Building on Plan 9: there is no cmake or ninja there, so the cross
-build's build.ninja is turned into a mkfile:
+### On Plan 9
 
-    plan9/tools/ninja2mk.py -r linuxpath=plan9path ... \
-        -x CUSTOM_COMMAND build.ninja bin/clang bin/lld bin/llvm-ar >mkfile
+A checkout builds with mk alone, on amd64:
 
--x leaves out tablegen and the copying of headers: their output is
-taken from the cross build directory, copied over without the
-objects.  The source tree needs llvm, clang, lld, cmake, third-party,
-libc (LLVM's math, shared/) and libunwind (a Mach-O header lld
-includes).  Then, with the cross-built tools as /$objtype/bin/clang,
-ld.lld and llvm-ar:
+    cd plan9; NPROC=4 mk all
 
-    cd builddir; NPROC=4 mk all
+It takes a clang to compile C++, as 6c doesn't: the first one comes from
+a cross build, as /$objtype/bin/clang, ld.lld and llvm-ar, with the
+libraries and headers installed (Layout, above).  After that each clang
+builds the next.
 
-With 4 processors this takes about 3 hours.
+mk all runs these, each of which also works alone and installs what the
+next one needs (ROOT=/dir installs elsewhere):
+
+    tools    elf2aout and elf2obj
+    ape      libap.a and APE's headers
+    cxx      libc++ over APE
+    kencc    libc++ for programs that mix with 6c's objects
+    llvm     clang, ld.lld and llvm-ar
+
+The first four take 6 minutes with 4 processors and llvm about 3 hours.
+The clang, ld.lld and llvm-ar that were there are kept as *.old.
+
+The directories of the checkout that this reads are llvm, clang, lld,
+cmake, third-party, libc, libcxx, libcxxabi, libunwind, compiler-rt,
+runtimes and plan9, without their tests.
+
+Plan 9 has no cmake, ninja or Python, so native/$objtype holds their
+output: the mkfiles, made from cmake's build.ninja, and the files that
+cmake, tablegen and Python write.  After a merge from upstream, or a
+change to a .td or CMakeLists.txt file, make them again on Linux and
+commit them with it:
+
+    plan9/tools/mknative.py $root build/bin tmpdir
+
+build/bin has this tree's clang and tablegens.
 
 
 ## Self-hosting
@@ -178,5 +203,6 @@ and llvm-ar.
 
 ## Status
 
-See the project board "Plan 9 support in clang". In short: amd64 only
-so far; clang, ld.lld and llvm-ar build themselves on 9front.
+See the project board "Plan 9 support in clang". In short: on amd64
+clang, ld.lld and llvm-ar build themselves on 9front.  For arm64 there
+are objects for 7l, C and C++; clang itself doesn't run there yet.
