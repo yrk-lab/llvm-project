@@ -46,5 +46,7 @@ cmake -G Ninja -S "$src/runtimes" -B "$build" \
 	-DLIBCXX_INSTALL_LIBRARY_DIR="$root/$objtype/lib/clang" \
 	-DLIBCXXABI_INSTALL_LIBRARY_DIR="$root/$objtype/lib/clang" \
 	-DCMAKE_INSTALL_PREFIX="$root/$objtype/lib/clang"
+# tools/mknative.py takes the build files and the generated code from here
+[ "$configure" != only ] || exit 0
 ninja -C "$build" ${jobs:+-j $jobs} cxx cxxabi
 ninja -C "$build" install-cxx install-cxxabi

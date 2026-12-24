@@ -36,8 +36,8 @@ CFLAGS='--target='$TARGET -O2 -fno-builtin -fno-strict-aliasing -fms-extensions 
 # sysconf (more names), mbwc (over port/wchar.c), and the files whose
 # definitions differ from their declarations in const, which only kencc
 # allows, or whose declarations POSIX gives const.
-SKIP='^(plan9/(_errno|callmain|profile|acid|_fcall|malloc|execl|execle|execlp|9write|signal|sigsuspend|getpid|execv|execve|execvp|sigprocmask|dirtostat)|gen/(getenv|putenv|strtoll|strtoull|strdup|mbwc)|posix/(mkfifo|nanosleep|sigset|sysconf)|stdio/(rename|tmpfile|rdline|vfprintf|vfscanf))$'
-CFILES=`{cd $APE && ls gen/*.c math/*.c plan9/*.c posix/*.c stdio/*.c | sed 's/\.c$//' | awk -v 're='$SKIP '$0 !~ re'}
+SKIP='plan9/(_errno|callmain|profile|acid|_fcall|malloc|execl|execle|execlp|9write|signal|sigsuspend|getpid|execv|execve|execvp|sigprocmask|dirtostat)|gen/(getenv|putenv|strtoll|strtoull|strdup|mbwc)|posix/(mkfifo|nanosleep|sigset|sysconf)|stdio/(rename|tmpfile|rdline|vfprintf|vfscanf)'
+CFILES=`{cd $APE && ls gen/*.c math/*.c plan9/*.c posix/*.c stdio/*.c | sed 's/\.c$//' | awk -v 're='$SKIP '$0 !~ "^(" re ")$"'}
 # ours, in port/: what clang-built code needs beyond APE
 PORT=emutls locale clock stdlib malloc asprintf execl vfprintf vfscanf pthread\
 	mman statvfs dlfcn poll pio\
@@ -100,6 +100,10 @@ LIB=$O/libap.a
 
 all:V:	$LIB
 
+# before the recipes: at the same time they would get in each other's way
+DIRS=gen math plan9 posix stdio port libm crt apemach mach
+MADE=`{mkdir -p $O && cd $O && mkdir -p $DIRS}
+
 # every object depends on every header, as APE's own mkfiles have it
 HFILES=`{ls include/*.h include/*/*.h $objtype/include/*.h}
 $OFILES:	$HFILES
@@ -110,61 +114,49 @@ $LIB:	$OFILES
 
 # recipes name their source: $prereq holds the headers too
 $O/gen/%.o:	$APE/gen/%.c
-	mkdir -p $O/gen
 	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $APE/gen/$stem.c
 
 $O/math/%.o:	$APE/math/%.c
-	mkdir -p $O/math
 	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $APE/math/$stem.c
 
 $O/plan9/%.o:	$APE/plan9/%.c
-	mkdir -p $O/plan9
 	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -c -o $target $APE/plan9/$stem.c
 
 $O/posix/%.o:	$APE/posix/%.c
-	mkdir -p $O/posix
 	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $APE/posix/$stem.c
 
 $O/stdio/%.o:	$APE/stdio/%.c
-	mkdir -p $O/stdio
 	$CC $CFLAGS -D_POSIX_SOURCE -c -o $target $APE/stdio/$stem.c
 
 $O/port/%.o:	port/%.c
-	mkdir -p $O/port
 	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -I$APE/plan9 -I$APE/stdio -c -o $target port/$stem.c
 
 $O/libm/%.o:	$LIBC/src/math/generic/%.cpp
-	mkdir -p $O/libm
 	$CC $LIBMFLAGS -c -o $target $LIBC/src/math/generic/$stem.cpp
 
 $O/crt/%.o:	$CRT/%.c
-	mkdir -p $O/crt
 	$CC $CFLAGS -c -o $target $CRT/$stem.c
 
 $O/apemach/%.o:	$APE/$objtype/%.c
-	mkdir -p $O/apemach
 	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -I$APE/$objtype -c -o $target $APE/$objtype/$stem.c
 
 # ours include "../plan9/lib.h" like APE's own: find it in $APE
 $O/mach/%.o:	$objtype/%.c
-	mkdir -p $O/mach
 	$CC $CFLAGS -D_POSIX_SOURCE -D_PLAN9_SOURCE -I$APE/$objtype -c -o $target $objtype/$stem.c
 
 $O/mach/%.o:	$objtype/%.s
-	mkdir -p $O/mach
-	$CC --target=$TARGET -c -o $target $objtype/$stem.s
+	$CC '--target='$TARGET -c -o $target $objtype/$stem.s
 
 $O/sys.s:	$SYSH $objtype/mksys.awk
-	mkdir -p $O
 	awk -f $objtype/mksys.awk $SYSH >$target
 
 $O/sys.o:	$O/sys.s
-	$CC --target=$TARGET -c -o $target $O/sys.s
+	$CC '--target='$TARGET -c -o $target $O/sys.s
 
 install:V:	$LIB
 	mkdir -p $ROOT/sys/include/clang/ape $ROOT/$objtype/include/clang/ape $ROOT/$objtype/lib/clang
-	cp -r include/* $ROOT/sys/include/clang/ape/
-	cp -r $objtype/include/* $ROOT/$objtype/include/clang/ape/
+	@{cd include && tar c .} | @{cd $ROOT/sys/include/clang/ape && tar x}
+	@{cd $objtype/include && tar c .} | @{cd $ROOT/$objtype/include/clang/ape && tar x}
 	cp $LIB $ROOT/$objtype/lib/clang/libap.a
 	# math is in libap: an empty libm.a for builds that say -lm
 	rm -f $ROOT/$objtype/lib/clang/libm.a

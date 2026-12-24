@@ -1,0 +1,65 @@
+MKSHELL=rc
+# Build and install clang, ld.lld and llvm-ar, and the C and C++ libraries
+# for them, on Plan 9 from a checkout; README.md says what that takes.
+#
+#	mk [NPROC=n] [ROOT=/dir] all
+#
+# Each step installs what the next one needs.  native/$objtype has the
+# mkfiles and the generated code that cmake, tablegen and Python make
+# elsewhere (tools/mknative.py).
+
+ROOT=
+CC=clang
+AR=llvm-ar
+N=native/$objtype
+LIB=$ROOT/$objtype/lib/clang
+INC=$ROOT/sys/include/clang
+STEPS=tools ape cxx kencc llvm
+
+all:V:
+	for(i in $STEPS) mk $i || exit $i
+
+# from clang's ELF files to a.out and to 6l's or 7l's objects
+tools:V:
+	for(i in elf2aout elf2obj){
+		$CC -O2 -o $i/$i $i/$i.c
+		cp $i/$i $"ROOT/$objtype/bin/$i
+	}
+
+ape:V:
+	cd ape
+	mk 'ROOT='$"ROOT^/ 'CC='$"CC 'AR='$"AR install
+
+# libc++ for programs over APE, such as clang
+cxx:V:
+	@{cd $N/cxx && mk all} || exit build
+	mkdir -p $INC/c++ $"ROOT/$objtype/include/clang/c++/v1
+	dircp $N/cxx/include/c++ $INC/c++
+	mv $INC/c++/v1/__config_site $"ROOT/$objtype/include/clang/c++/v1/
+	cp $N/cxx/lib/*.a $LIB/
+
+# libc++ for objects that mix with those of 6c or 7c
+kencc:V:
+	cd cxx
+	mk 'ROOT='$"ROOT 'CC='$"CC 'AR='$"AR install
+
+llvm:V:
+	@{cd $N/llvm && mk all} || exit build
+	mkdir -p $LIB
+	dircp $N/llvm/$objtype/lib/clang $LIB
+	B=$"ROOT/$objtype/bin
+	# the running clang cannot be written over
+	for(i in clang lld llvm-ar){
+		d=`{echo $i | sed 's/^lld$/ld.lld/'}
+		if(test -f $B/$d)
+			mv $B/$d $B/$d.old
+		cp $N/llvm/bin/$i $B/$d && chmod +x $B/$d
+	}
+
+clean:V:
+	for(i in cxx kencc llvm){
+		@{cd $N/$i
+		rm -rf bin lib/*.a $objtype
+		for(f in `{du -a . | awk '{print $2}' | grep '\.(o|a|d|pch|elf)$'}) rm -f $f
+		}
+	}

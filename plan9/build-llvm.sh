@@ -28,7 +28,7 @@ major=$(sed -n 's/^ *set(LLVM_VERSION_MAJOR \([0-9]*\)).*/\1/p' \
 	"$src/cmake/Modules/LLVMVersion.cmake")
 
 case $objtype in
-amd64)	targets=X86 ;;
+amd64)	targets="X86;AArch64" ;;
 arm64)	targets=AArch64 ;;
 esac
 
@@ -44,7 +44,7 @@ cmake -G Ninja -S "$src/llvm" -B "$build" \
 	-DLLVM_TABLEGEN="$bin/llvm-tblgen" \
 	-DCLANG_TABLEGEN="$bin/clang-tblgen" \
 	-DCLANG_RESOURCE_DIR="/$objtype/lib/clang/$major" \
-	-DLLVM_ENABLE_THREADS=OFF \
+	-DLLVM_ENABLE_THREADS=OFF -DLLVM_APPEND_VC_REV=OFF \
 	-DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF \
 	-DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_TERMINFO=OFF \
 	-DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBPFM=OFF \
@@ -60,5 +60,7 @@ cmake -G Ninja -S "$src/llvm" -B "$build" \
 	-DCLANG_BUILD_TOOLS=OFF -DCLANG_ENABLE_CLANGD=OFF \
 	-DCLANG_TOOL_CLANG_LINKER_WRAPPER_BUILD=OFF \
 	-DLLD_BUILD_TOOLS=ON
+# tools/mknative.py takes the build files and the generated code from here
+[ "$configure" != only ] || exit 0
 ninja -C "$build" ${jobs:+-j $jobs} clang lld llvm-ar llvm-ranlib llvm-nm \
 	llvm-objdump llvm-readelf

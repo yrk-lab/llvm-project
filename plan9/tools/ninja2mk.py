@@ -3,7 +3,8 @@
 Plan 9's mk can run the build natively (there is no ninja or cmake on
 9front).
 
-	ninja2mk.py [-r prefix=replacement] [-x rule-regexp] build.ninja targets... >mkfile
+	ninja2mk.py [-r prefix=replacement] [-x rule-regexp] [-X command-regexp]
+		build.ninja targets... >mkfile
 
 Only what CMake's Ninja generator writes is understood: rules,
 build statements, variables (file, rule and build scope), include
@@ -19,7 +20,10 @@ source and build directories with the ones they have on Plan 9).
 -x leaves out the build statements whose rule matches the regular
 expression (CUSTOM_COMMAND: tablegen and header copies); their outputs
 must then be in the build directory already, copied from the cross
-build.
+build.  -X does the same for commands that match.
+
+Copies of headers, if not left out, come before all else, as mk is told
+of no dependency on them.
 """
 import os
 import re
@@ -239,6 +243,15 @@ def to_rc(cmd, cmake):
     """Turn one sh command line from CMake into rc."""
     parts = re.split(r"\s*&&\s*", cmd.strip())
     out = []
+    # cmake -E's arguments are made relative to the build directory, where
+    # mk runs, and need no cd
+    cwd = None
+    words = [shlex.split(p) for p in parts]
+    if len(words) > 1 and words[0][:1] == ["cd"] and all(
+            os.path.basename(w[0]) == "cmake" and w[1] == "-E"
+            for w in words[1:] if w):
+        cwd = words[0][1]
+        parts = parts[1:]
     for p in parts:
         if p in (":", ""):
             continue
@@ -246,6 +259,9 @@ def to_rc(cmd, cmake):
         if words and os.path.basename(words[0]) == "cmake" and len(words) > 2 and words[1] == "-E":
             sub = words[2]
             args = words[3:]
+            if cwd:
+                args = [a if a.startswith("-") else os.path.join(cwd, a)
+                        for a in args]
             if sub not in CMAKE_E:
                 raise SystemExit("ninja2mk: no rc for cmake -E %s in: %s" % (sub, p))
             if sub in ("rm", "remove"):
@@ -282,12 +298,15 @@ def main():
     args = sys.argv[1:]
     repl = []
     skip = []
-    while args and args[0] in ("-r", "-x"):
+    skipcmd = []
+    while args and args[0] in ("-r", "-x", "-X"):
         if args[0] == "-r":
             a, _, b = args[1].partition("=")
             repl.append((a, b))
-        else:
+        elif args[0] == "-x":
             skip.append(re.compile(args[1]))
+        else:
+            skipcmd.append(re.compile(args[1]))
         args = args[2:]
     path, targets = args[0], args[1:]
     n = Ninja()
@@ -303,12 +322,38 @@ def main():
     print("MKSHELL=rc")
     print("# made by plan9/tools/ninja2mk.py from build.ninja; do not edit")
     print()
-    print("all:V: " + " ".join(fix(t) for t in targets))
+    copies = []
+    for b in needed(n, targets):
+        if b.rule == "CUSTOM_COMMAND" and not any(r.search(b.rule) for r in skip):
+            c = n.command(b)
+            if re.search(r"cmake\S* -E copy", c) and not any(r.search(c) for r in skipcmd):
+                copies += [fix(o) for o in b.outputs[:1]]
+    print("TARGETS=" + " ".join(fix(t) for t in targets))
     print()
+    print("all:V:")
+    print("\tmk dirs")
+    if copies:
+        print("\tmk copies")
+    print("\tmk $TARGETS")
+    print()
+    if copies:
+        print("copies:V: " + " \\\n\t".join(copies))
+        print()
     def isphony(d):
         b = n.byout.get(d)
         return b is not None and b.rule == "phony"
 
+    def files(b):
+        """What a phony statement stands for."""
+        out = []
+        for d in b.inputs + b.implicit:
+            if isphony(d):
+                out += files(n.byout[d])
+            elif d in n.byout:
+                out.append(d)
+        return list(dict.fromkeys(out))
+
+    dirs = set()
     for b in needed(n, targets):
         out0 = fix(b.outputs[0])
         # Order-only dependencies (||) only say that generated headers
@@ -320,6 +365,7 @@ def main():
                 if d not in (".", "") and not isphony(d)]
         if b.rule == "phony":
             if b.outputs[0] in targets:
+                deps = [fix(d) for d in files(b)]
                 print("%s:V: %s" % (out0, " ".join(deps)))
                 print()
             continue
@@ -327,16 +373,26 @@ def main():
             continue
         if any(r.search(b.rule) for r in skip):
             continue
-        cmd = fix(to_rc(n.command(b), "cmake"))
-        # mkdir the output's directory: ninja does that, mk does not
+        cmd = n.command(b)
+        if any(r.search(cmd) for r in skipcmd):
+            continue
+        cmd = fix(to_rc(cmd, "cmake"))
+        # the output's directory: ninja makes it, mk does not
         d = os.path.dirname(out0)
-        # (two rules may race to make it: only the command's status counts)
-        pre = "mkdir -p %s >[2]/dev/null; " % rcquote(d) if d else ""
+        if d:
+            dirs.add(d)
         print("%s: %s" % (out0, " ".join(deps)))
-        print("\t" + pre + cmd)
+        print("\t" + cmd)
         for o in b.outputs[1:]:
-            print("%s: %s" % (fix(o), out0))
+            if fix(o) != out0:
+                print("%s: %s" % (fix(o), out0))
         print()
 
+    # all at once: two mkdir -p at the same time fail
+    print("dirs:V:")
+    for d in sorted(dirs):
+        print("\tmkdir -p " + rcquote(d))
 
-main()
+
+if __name__ == "__main__":
+    main()

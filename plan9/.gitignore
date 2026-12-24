@@ -1,0 +1,15 @@
+# what the mkfiles make
+obj/
+native/*/*/bin/
+native/*/*/amd64/
+native/*/*/arm64/
+native/*/*/include/c++/v1/*
+!native/*/*/include/c++/v1/__config_site
+!native/*/*/include/c++/v1/__assertion_handler
+!native/*/*/include/c++/v1/module.modulemap
+!native/*/*/include/c++/v1/libcxx.imp
+*.o
+*.a
+*.d
+*.pch
+*.elf
