@@ -399,8 +399,9 @@ Register AArch64FastISel::materializeFP(const ConstantFP *CFP, MVT VT) {
     return fastEmitInst_i(Opc, TLI.getRegClassFor(VT), Imm);
   }
 
-  // For the large code model materialize the FP constant in code.
-  if (TM.getCodeModel() == CodeModel::Large) {
+  // For the large code model materialize the FP constant in code, and for 7l,
+  // which has no ADRP.
+  if (TM.getCodeModel() == CodeModel::Large || Subtarget->isTargetKenCC()) {
     unsigned Opc1 = Is64Bit ? AArch64::MOVi64imm : AArch64::MOVi32imm;
     const TargetRegisterClass *RC = Is64Bit ?
         &AArch64::GPR64RegClass : &AArch64::GPR32RegClass;
@@ -2896,6 +2897,8 @@ bool AArch64FastISel::selectIntToFP(const Instruction *I, bool Signed) {
 }
 
 bool AArch64FastISel::fastLowerArguments() {
+  if (Subtarget->isTargetKenCC())
+    return false;
   if (!FuncInfo.CanLowerReturn)
     return false;
 
@@ -3136,6 +3139,8 @@ bool AArch64FastISel::finishCall(CallLoweringInfo &CLI, unsigned NumBytes) {
 }
 
 bool AArch64FastISel::fastLowerCall(CallLoweringInfo &CLI) {
+  if (Subtarget->isTargetKenCC())
+    return false;
   CallingConv::ID CC  = CLI.CallConv;
   bool IsTailCall     = CLI.IsTailCall;
   bool IsVarArg       = CLI.IsVarArg;

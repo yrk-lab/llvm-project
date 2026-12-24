@@ -78,6 +78,7 @@
 #include "llvm/IR/Type.h"
 #include "llvm/IR/Use.h"
 #include "llvm/IR/Value.h"
+#include "llvm/MC/MCContext.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/CodeGen.h"
@@ -593,6 +594,11 @@ AArch64TargetLowering::AArch64TargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::SELECT_CC, MVT::f64, Custom);
   setOperationAction(ISD::BR_JT, MVT::Other, Custom);
   setOperationAction(ISD::JumpTable, MVT::i64, Custom);
+
+  if (Subtarget->isTargetKenCC()) {
+    setOperationAction(ISD::EH_SJLJ_LONGJMP, MVT::Other, Custom);
+    setOperationAction(ISD::EH_SJLJ_SETUP_DISPATCH, MVT::Other, Custom);
+  }
   setOperationAction(ISD::BRIND, MVT::Other, Custom);
   setOperationAction(ISD::SETCCCARRY, MVT::i64, Custom);
 
@@ -3573,6 +3579,157 @@ void AArch64TargetLowering::fixupPtrauthDiscriminator(
   IntDiscOp.setImm(IntDisc);
 }
 
+/// __builtin_longjmp, whose buffer has the frame pointer, the program counter
+/// and SP.
+MachineBasicBlock *
+AArch64TargetLowering::EmitSjLjLongJmp(MachineInstr &MI,
+                                       MachineBasicBlock *BB) const {
+  const TargetInstrInfo *TII = Subtarget->getInstrInfo();
+  MachineRegisterInfo &MRI = BB->getParent()->getRegInfo();
+  const DebugLoc &DL = MI.getDebugLoc();
+
+  Register Regs[3]; // FP, PC, SP
+  for (unsigned I = 0; I != 3; ++I) {
+    Regs[I] = MRI.createVirtualRegister(&AArch64::GPR64RegClass);
+    BuildMI(*BB, MI, DL, TII->get(AArch64::LDRXui), Regs[I])
+        .addReg(MI.getOperand(0).getReg())
+        .addImm(I);
+  }
+  BuildMI(*BB, MI, DL, TII->get(TargetOpcode::COPY), AArch64::SP)
+      .addReg(Regs[2]);
+  BuildMI(*BB, MI, DL, TII->get(TargetOpcode::COPY), AArch64::FP)
+      .addReg(Regs[0]);
+  BuildMI(*BB, MI, DL, TII->get(AArch64::BR))
+      .addReg(Regs[1])
+      .addReg(AArch64::FP, RegState::Implicit)
+      .addReg(AArch64::SP, RegState::Implicit);
+  MI.eraseFromParent();
+  return BB;
+}
+
+/// Put the address of a new block into the function context that
+/// SjLjEHPrepare made, and in that block go to the landing pad of the call
+/// whose number the context has.
+MachineBasicBlock *
+AArch64TargetLowering::EmitSjLjDispatch(MachineInstr &MI,
+                                        MachineBasicBlock *BB) const {
+  MachineFunction &MF = *BB->getParent();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  const AArch64InstrInfo *TII = Subtarget->getInstrInfo();
+  const DebugLoc &DL = MI.getDebugLoc();
+  int FI = MFI.getFunctionContextIndex();
+
+  // The landing pads by the numbers of their calls, which count from 1.
+  std::vector<MachineBasicBlock *> Pads;
+  for (MachineBasicBlock &MBB : MF) {
+    if (!MBB.isEHPad())
+      continue;
+    auto Label = MBB.getFirstNonDebugInstr();
+    assert(Label != MBB.end() && Label->isEHLabel() && "expected EH_LABEL");
+    MCSymbol *Sym = Label->getOperand(0).getMCSymbol();
+    if (!MF.hasCallSiteLandingPad(Sym))
+      continue;
+    for (unsigned Site : MF.getCallSiteLandingPad(Sym)) {
+      if (Pads.size() < Site)
+        Pads.resize(Site);
+      Pads[Site - 1] = &MBB;
+    }
+  }
+  assert(!Pads.empty() && "no landing pads");
+
+  MachineBasicBlock *Dispatch = MF.CreateMachineBasicBlock();
+  MachineBasicBlock *Jump = MF.CreateMachineBasicBlock();
+  MachineBasicBlock *Trap = MF.CreateMachineBasicBlock();
+  MF.push_back(Dispatch);
+  MF.push_back(Jump);
+  MF.push_back(Trap);
+  Dispatch->setIsEHPad(true);
+  Dispatch->setMachineBlockAddressTaken();
+  Dispatch->addSuccessor(Jump);
+  Dispatch->addSuccessor(Trap);
+  BuildMI(Trap, DL, TII->get(AArch64::BRK)).addImm(1);
+
+  // A call whose pad was removed as unreachable has none to go to.
+  llvm::replace(Pads, static_cast<MachineBasicBlock *>(nullptr), Trap);
+
+  auto Slot = [&](MachineMemOperand::Flags Flags, unsigned Offset,
+                  LocationSize Size) {
+    return MF.getMachineMemOperand(
+        MachinePointerInfo::getFixedStack(MF, FI, Offset),
+        Flags | MachineMemOperand::MOVolatile, Size, Align(4));
+  };
+  // The program counter's place, which SjLjEHPrepare lays out: the data
+  // before it is as wide as getSjLjDataSize says.
+  const unsigned PCOffset = 72;
+  Register Address = MRI.createVirtualRegister(&AArch64::GPR64RegClass);
+  BuildMI(*BB, MI, DL, TII->get(AArch64::ADR), Address).addMBB(Dispatch);
+  BuildMI(*BB, MI, DL, TII->get(AArch64::STRXui))
+      .addReg(Address)
+      .addFrameIndex(FI)
+      .addImm(PCOffset / 8)
+      .addMemOperand(
+          Slot(MachineMemOperand::MOStore, PCOffset, LocationSize::precise(8)));
+
+  // No register survives a throw.
+  BuildMI(Dispatch, DL, TII->get(AArch64::EH_SjLj_Dispatch))
+      .addRegMask(Subtarget->getRegisterInfo()->getNoPreservedMask());
+  Register Site32 = MRI.createVirtualRegister(&AArch64::GPR32commonRegClass);
+  BuildMI(Dispatch, DL, TII->get(AArch64::LDRWui), Site32)
+      .addFrameIndex(FI)
+      .addImm(8 / 4)
+      .addMemOperand(
+          Slot(MachineMemOperand::MOLoad, 8, LocationSize::precise(4)));
+  Register Count = MRI.createVirtualRegister(&AArch64::GPR32RegClass);
+  BuildMI(Dispatch, DL, TII->get(AArch64::MOVi32imm), Count)
+      .addImm(Pads.size());
+  BuildMI(Dispatch, DL, TII->get(AArch64::SUBSWrr), AArch64::WZR)
+      .addReg(Site32)
+      .addReg(Count);
+  BuildMI(Dispatch, DL, TII->get(AArch64::Bcc))
+      .addImm(AArch64CC::HS)
+      .addMBB(Trap);
+  BuildMI(Dispatch, DL, TII->get(AArch64::B)).addMBB(Jump);
+
+  MachineJumpTableInfo *JT =
+      MF.getOrCreateJumpTableInfo(getJumpTableEncoding());
+  unsigned JTI = JT->createJumpTableIndex(Pads);
+  MF.getInfo<AArch64FunctionInfo>()->setJumpTableEntryInfo(JTI, 4, nullptr);
+
+  Register Site = MRI.createVirtualRegister(&AArch64::GPR64RegClass);
+  BuildMI(Jump, DL, TII->get(TargetOpcode::SUBREG_TO_REG), Site)
+      .addReg(Site32)
+      .addImm(AArch64::sub_32);
+  Register Table = MRI.createVirtualRegister(&AArch64::GPR64RegClass);
+  BuildMI(Jump, DL, TII->get(AArch64::ADR), Table).addJumpTableIndex(JTI);
+  Register Dest = MRI.createVirtualRegister(&AArch64::GPR64RegClass);
+  Register Scratch = MRI.createVirtualRegister(&AArch64::GPR64spRegClass);
+  BuildMI(Jump, DL, TII->get(AArch64::JumpTableDest32), Dest)
+      .addDef(Scratch, RegState::Dead)
+      .addReg(Table)
+      .addReg(Site)
+      .addJumpTableIndex(JTI);
+  BuildMI(Jump, DL, TII->get(AArch64::BR)).addReg(Dest);
+
+  // The calls' blocks go to the new block, and only it goes to the pads.
+  SmallSetVector<MachineBasicBlock *, 16> Unique(Pads.begin(), Pads.end());
+  for (MachineBasicBlock *Pad : Unique) {
+    if (Pad != Trap) {
+      SmallVector<MachineBasicBlock *, 8> Preds(Pad->predecessors());
+      for (MachineBasicBlock *Pred : Preds) {
+        Pred->removeSuccessor(Pad);
+        if (!Pred->isSuccessor(Dispatch))
+          Pred->addSuccessor(Dispatch);
+      }
+      Pad->setIsEHPad(false);
+    }
+    Jump->addSuccessor(Pad);
+  }
+
+  MI.eraseFromParent();
+  return BB;
+}
+
 MachineBasicBlock *AArch64TargetLowering::EmitInstrWithCustomInserter(
     MachineInstr &MI, MachineBasicBlock *BB) const {
 
@@ -3605,6 +3762,10 @@ MachineBasicBlock *AArch64TargetLowering::EmitInstrWithCustomInserter(
     llvm_unreachable("Unexpected instruction for custom inserter!");
   case AArch64::EntryPStateSM:
     return EmitEntryPStateSM(MI, BB);
+  case AArch64::EH_SjLj_LongJmp:
+    return EmitSjLjLongJmp(MI, BB);
+  case AArch64::EH_SjLj_SetupDispatch:
+    return EmitSjLjDispatch(MI, BB);
   case AArch64::F128CSEL:
     return EmitF128CSEL(MI, BB);
   case TargetOpcode::STATEPOINT:
@@ -6624,6 +6785,17 @@ SDValue AArch64TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
   SDLoc DL(Op);
   switch (IntNo) {
   default: return SDValue();    // Don't custom lower most intrinsics.
+  case Intrinsic::eh_sjlj_lsda: {
+    if (!Subtarget->isTargetKenCC())
+      return SDValue();
+    MachineFunction &MF = DAG.getMachineFunction();
+    MCSymbol *S = MF.getContext().getOrCreateSymbol(
+        Twine("GCC_except_table") + Twine(MF.getFunctionNumber()));
+    EVT PtrVT = getPointerTy(DAG.getDataLayout());
+    return SDValue(
+        DAG.getMachineNode(AArch64::ADR, DL, PtrVT, DAG.getMCSymbol(S, PtrVT)),
+        0);
+  }
   case Intrinsic::thread_pointer: {
     EVT PtrVT = getPointerTy(DAG.getDataLayout());
     return DAG.getNode(AArch64ISD::THREAD_POINTER, DL, PtrVT);
@@ -8467,6 +8639,15 @@ SDValue AArch64TargetLowering::LowerOperation(SDValue Op,
     return LowerSELECT(Op, DAG);
   case ISD::SELECT_CC:
     return LowerSELECT_CC(Op, DAG);
+  case ISD::EH_SJLJ_LONGJMP:
+    return SDValue(DAG.getMachineNode(AArch64::EH_SjLj_LongJmp, SDLoc(Op),
+                                      MVT::Other, Op.getOperand(1),
+                                      Op.getOperand(0)),
+                   0);
+  case ISD::EH_SJLJ_SETUP_DISPATCH:
+    return SDValue(DAG.getMachineNode(AArch64::EH_SjLj_SetupDispatch, SDLoc(Op),
+                                      MVT::Other, Op.getOperand(0)),
+                   0);
   case ISD::JumpTable:
     return LowerJumpTable(Op, DAG);
   case ISD::BR_JT:
@@ -8963,6 +9144,8 @@ CCAssignFn *AArch64TargetLowering::CCAssignFnForCall(CallingConv::ID CC,
   case CallingConv::SwiftTail:
   case CallingConv::Tail:
   case CallingConv::GRAAL:
+    if (Subtarget->isTargetKenCC())
+      return CC_AArch64_KenCC;
     if (Subtarget->isTargetWindows()) {
       if (IsVarArg) {
         if (Subtarget->isWindowsArm64EC())
@@ -9336,7 +9519,7 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
       if (Ins[i].isOrigArg()) {
         Argument *OrigArg = F.getArg(Ins[i].getOrigArgIndex());
         if (OrigArg->getType()->isIntegerTy(1)) {
-          if (!Ins[i].Flags.isZExt()) {
+          if (!Ins[i].Flags.isZExt() && ArgValue.getValueType() != MVT::i8) {
             ArgValue = DAG.getNode(AArch64ISD::ASSERT_ZEXT_BOOL, DL,
                                    ArgValue.getValueType(), ArgValue);
           }
@@ -9385,7 +9568,8 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
   // varargs
   if (isVarArg) {
     if (DAG.getMachineFunction().getFrameInfo().hasVAStart()) {
-      if (!Subtarget->isTargetDarwin() || IsWin64) {
+      if ((!Subtarget->isTargetDarwin() && !Subtarget->isTargetKenCC()) ||
+          IsWin64) {
         // The AAPCS variadic function ABI is identical to the non-variadic
         // one. As a result there may be more arguments in registers and we
         // should save them for future reference.
@@ -9801,6 +9985,10 @@ bool AArch64TargetLowering::isEligibleForTailCallOptimization(
     const CallLoweringInfo &CLI) const {
   CallingConv::ID CalleeCC = CLI.CallConv;
   if (!mayTailCallThisCC(CalleeCC))
+    return false;
+
+  // 7l moves the code that a jump to another function goes to.
+  if (Subtarget->isTargetKenCC())
     return false;
 
   SDValue Callee = CLI.Callee;
@@ -10292,6 +10480,11 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
     // operands are already available in the caller's incoming argument space.
     NumBytes = 0;
   }
+
+  // The lowest word is free for the frame or link register, and 7l's frames
+  // have at least the first argument's slot too.
+  if (Subtarget->isTargetKenCC())
+    NumBytes = std::max(NumBytes, 16u);
 
   // FPDiff is the byte offset of the call's argument area from the callee's.
   // Stores to callee stack arguments will be placed in FixedStackSlots offset
@@ -11181,6 +11374,10 @@ SDValue AArch64TargetLowering::getAddrTiny(NodeTy *N, SelectionDAG &DAG,
   SDLoc DL(N);
   EVT Ty = getPointerTy(DAG.getDataLayout());
   SDValue Sym = getTargetNode(N, Ty, DAG, Flags);
+  // A machine node, so that no load takes the address into itself: 7l has no
+  // PC-relative loads.
+  if (Subtarget->isTargetKenCC())
+    return SDValue(DAG.getMachineNode(AArch64::ADR, DL, Ty, Sym), 0);
   return DAG.getNode(AArch64ISD::ADR, DL, Ty, Sym);
 }
 
@@ -13423,7 +13620,7 @@ SDValue AArch64TargetLowering::LowerVASTART(SDValue Op,
 
   if (Subtarget->isCallingConvWin64(F.getCallingConv(), F.isVarArg()))
     return LowerWin64_VASTART(Op, DAG);
-  else if (Subtarget->isTargetDarwin())
+  else if (Subtarget->isTargetDarwin() || Subtarget->isTargetKenCC())
     return LowerDarwin_VASTART(Op, DAG);
   else
     return LowerAAPCS_VASTART(Op, DAG);
@@ -13436,9 +13633,11 @@ SDValue AArch64TargetLowering::LowerVACOPY(SDValue Op,
   SDLoc DL(Op);
   unsigned PtrSize = Subtarget->isTargetILP32() ? 4 : 8;
   unsigned VaListSize =
-      (Subtarget->isTargetDarwin() || Subtarget->isTargetWindows())
+      (Subtarget->isTargetDarwin() || Subtarget->isTargetWindows() ||
+       Subtarget->isTargetKenCC())
           ? PtrSize
-          : Subtarget->isTargetILP32() ? 20 : 32;
+      : Subtarget->isTargetILP32() ? 20
+                                   : 32;
   const Value *DestSV = cast<SrcValueSDNode>(Op.getOperand(3))->getValue();
   const Value *SrcSV = cast<SrcValueSDNode>(Op.getOperand(4))->getValue();
 
@@ -31209,6 +31408,8 @@ bool AArch64TargetLowering::isUsedByReturnOnly(SDNode *N,
 // return instructions to help enable tail call optimizations for this
 // instruction.
 bool AArch64TargetLowering::mayBeEmittedAsTailCall(const CallInst *CI) const {
+  if (Subtarget->isTargetKenCC())
+    return false;
   return CI->isTailCall();
 }
 
@@ -32648,6 +32849,9 @@ Value *AArch64TargetLowering::getSafeStackPointerLocation(
 /// exception address on entry to an EH pad.
 Register AArch64TargetLowering::getExceptionPointerRegister(
     const Constant *PersonalityFn) const {
+  // With setjmp and longjmp it is in the function context.
+  if (Subtarget->isTargetKenCC())
+    return Register();
   // FIXME: This is a guess. Has this been defined yet?
   return AArch64::X0;
 }
@@ -32656,6 +32860,9 @@ Register AArch64TargetLowering::getExceptionPointerRegister(
 /// exception typeid on entry to a landing pad.
 Register AArch64TargetLowering::getExceptionSelectorRegister(
     const Constant *PersonalityFn) const {
+  // With setjmp and longjmp it is in the function context.
+  if (Subtarget->isTargetKenCC())
+    return Register();
   // FIXME: This is a guess. Has this been defined yet?
   return AArch64::X1;
 }

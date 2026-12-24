@@ -78,6 +78,10 @@ AArch64RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   const bool Darwin = MF->getSubtarget<AArch64Subtarget>().isTargetDarwin();
   const bool Windows = MF->getSubtarget<AArch64Subtarget>().isTargetWindows();
 
+  // 7c saves all registers in the caller.
+  if (MF->getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return CSR_AArch64_NoRegs_SaveList;
+
   if (TLI->supportSwiftError() &&
       F.getAttributes().hasAttrSomewhere(Attribute::SwiftError)) {
     if (Darwin)
@@ -271,6 +275,8 @@ const uint32_t *
 AArch64RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
                                           CallingConv::ID CC) const {
   bool SCS = MF.getFunction().hasFnAttribute(Attribute::ShadowCallStack);
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return CSR_AArch64_NoRegs_RegMask;
   if (CC == CallingConv::GHC)
     // This is academic because all GHC calls are (supposed to be) tail calls
     return SCS ? CSR_AArch64_NoRegs_SCS_RegMask : CSR_AArch64_NoRegs_RegMask;
@@ -379,6 +385,8 @@ AArch64RegisterInfo::getThisReturnPreservedMask(const MachineFunction &MF,
   // In case that the calling convention does not use the same register for
   // both, the function should return NULL (does not currently apply)
   assert(CC != CallingConv::GHC && "should not be GHC calling convention.");
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return nullptr;
   if (MF.getSubtarget<AArch64Subtarget>().isTargetDarwin())
     return CSR_Darwin_AArch64_AAPCS_ThisReturn_RegMask;
   return CSR_AArch64_AAPCS_ThisReturn_RegMask;
@@ -456,6 +464,10 @@ AArch64RegisterInfo::getStrictlyReservedRegs(const MachineFunction &MF) const {
 
   if (hasBasePointer(MF))
     markSuperRegs(Reserved, AArch64::W19);
+
+  // Nothing saves the link register but the prologue.
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    markSuperRegs(Reserved, AArch64::W30);
 
   // SLH uses register W16/X16 as the taint register.
   if (MF.getFunction().hasFnAttribute(Attribute::SpeculativeLoadHardening))
@@ -623,6 +635,10 @@ MCRegister AArch64RegisterInfo::getBaseRegister() const { return AArch64::X19; }
 bool AArch64RegisterInfo::hasBasePointer(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
 
+  // With a frame pointer, SP moves around calls.
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return hasStackRealignment(MF);
+
   // In the presence of variable sized objects or funclets, if the fixed stack
   // size is large enough that referencing from the FP won't result in things
   // being in range relatively often, we can use a base pointer to allow access
@@ -776,6 +792,8 @@ AArch64RegisterInfo::useFPForScavengingIndex(const MachineFunction &MF) const {
   // (e.g. in case of stack realignment or a scalable SVE area), it is
   // better to use SP or BP.
   const AArch64FrameLowering &TFI = *getFrameLowering(MF);
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return TFI.hasFP(MF) && !hasStackRealignment(MF);
   const AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
   assert((!MF.getSubtarget<AArch64Subtarget>().hasSVE() ||
           AFI->hasCalculatedStackSizeSVE()) &&

@@ -16,6 +16,9 @@
 #include "llvm/CodeGen/CallingConvLower.h"
 
 namespace llvm {
+bool CC_AArch64_KenCC(unsigned ValNo, MVT ValVT, MVT LocVT,
+                      CCValAssign::LocInfo LocInfo, ISD::ArgFlagsTy ArgFlags,
+                      Type *OrigTy, CCState &State);
 bool CC_AArch64_AAPCS(unsigned ValNo, MVT ValVT, MVT LocVT,
                       CCValAssign::LocInfo LocInfo, ISD::ArgFlagsTy ArgFlags,
                       Type *OrigTy, CCState &State);

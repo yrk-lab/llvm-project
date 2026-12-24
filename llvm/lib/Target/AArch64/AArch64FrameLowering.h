@@ -107,9 +107,13 @@ public:
                             RegScavenger *RS) const override;
 
   /// Returns true if the target will correctly handle shrink wrapping.
-  bool enableShrinkWrapping(const MachineFunction &MF) const override {
-    return true;
-  }
+  bool enableShrinkWrapping(const MachineFunction &MF) const override;
+
+  void spillFPBP(MachineFunction &MF) const override;
+
+  /// Calculate the base pointer from the frame pointer, if there is one.
+  void restoreKenCCBasePointer(MachineBasicBlock &MBB,
+                               MachineBasicBlock::iterator I) const;
 
   bool enableStackSlotScavenging(const MachineFunction &MF) const override;
   TargetStackID::Value getStackIDForScalableVectors() const override;
@@ -196,6 +200,13 @@ protected:
   bool hasFPImpl(const MachineFunction &MF) const override;
 
 private:
+  /// The frames of Plan 9's 7l; see emitKenCCPrologue.
+  uint64_t getKenCCFrameSize(const MachineFunction &MF) const;
+  StackOffset getKenCCFrameIndexReference(const MachineFunction &MF, int FI,
+                                          Register &FrameReg) const;
+  void emitKenCCPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const;
+  void emitKenCCEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const;
+
   /// Returns true if a homogeneous prolog or epilog code can be emitted
   /// for the size optimization. If so, HOM_Prolog/HOM_Epilog pseudo
   /// instructions are emitted in place. When Exit block is given, this check is

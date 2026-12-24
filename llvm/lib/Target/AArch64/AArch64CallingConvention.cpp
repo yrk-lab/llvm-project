@@ -225,3 +225,39 @@ static bool CC_AArch64_Custom_Block(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
 // points.
 #define GET_CALLING_CONV_IMPL
 #include "AArch64GenCallingConv.inc"
+
+/// Plan 9's 7c passes the first argument in R0 if it is an integer or a
+/// pointer, and the others, floating-point ones too, on the stack.  Each has a
+/// slot of 8 bytes or more there, also the one in R0, which the callee may
+/// store into it.  Below them is a word for the link register of the caller.
+bool llvm::CC_AArch64_KenCC(unsigned ValNo, MVT ValVT, MVT LocVT,
+                            CCValAssign::LocInfo LocInfo,
+                            ISD::ArgFlagsTy ArgFlags, Type *OrigTy,
+                            CCState &State) {
+  if (ValNo == 0)
+    State.AllocateStack(8, Align(8));
+
+  if (ArgFlags.isByVal()) {
+    State.HandleByVal(ValNo, ValVT, LocVT, LocInfo, 8, Align(8), ArgFlags);
+    return false;
+  }
+
+  if (ValNo == 0 && LocVT.isScalarInteger()) {
+    if (LocVT.getSizeInBits() < 32) {
+      LocVT = MVT::i32;
+      LocInfo = ArgFlags.isSExt()   ? CCValAssign::SExt
+                : ArgFlags.isZExt() ? CCValAssign::ZExt
+                                    : CCValAssign::AExt;
+    }
+    MCRegister Reg =
+        State.AllocateReg(LocVT == MVT::i64 ? AArch64::X0 : AArch64::W0);
+    State.AllocateStack(8, Align(8));
+    State.addLoc(CCValAssign::getReg(ValNo, ValVT, Reg, LocVT, LocInfo));
+    return false;
+  }
+
+  int64_t Offset = State.AllocateStack(
+      alignTo(LocVT.getStoreSize().getFixedValue(), 8), Align(8));
+  State.addLoc(CCValAssign::getMem(ValNo, ValVT, Offset, LocVT, LocInfo));
+  return false;
+}

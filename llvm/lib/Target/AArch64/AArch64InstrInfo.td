@@ -3659,6 +3659,18 @@ def ERET : SpecialReturn<0b0100, "eret">;
 // Default to the LR register.
 def : InstAlias<"ret", (RET LR)>;
 
+// Exceptions by setjmp and longjmp (Plan 9).
+let hasSideEffects = 1, hasNoSchedulingInfo = 1 in {
+let usesCustomInserter = 1 in {
+def EH_SjLj_SetupDispatch : Pseudo<(outs), (ins), []>;
+let isTerminator = 1, isBarrier = 1 in
+def EH_SjLj_LongJmp : Pseudo<(outs), (ins GPR64sp:$buf), []>;
+}
+// Where a throw arrives, with only SP and the frame pointer as they were.
+let Size = 16 in
+def EH_SjLj_Dispatch : Pseudo<(outs), (ins), []>;
+}
+
 let isCall = 1, Defs = [LR], Uses = [SP] in {
   def BLR : BranchReg<0b0001, "blr", []>;
   def BLRNoIP : Pseudo<(outs), (ins GPR64noip:$Rn), []>,

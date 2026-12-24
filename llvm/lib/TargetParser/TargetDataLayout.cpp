@@ -93,6 +93,10 @@ static std::string computeAArch64DataLayout(const Triple &TT) {
            "128-n32:64-S128-Fn32";
   std::string Endian = TT.isLittleEndian() ? "e" : "E";
   std::string Ptr32 = TT.getEnvironment() == Triple::GNUILP32 ? "-p:32:32" : "";
+  // Nothing in 7c's structs and arguments is aligned to more than 8 bytes.
+  if (TT.isPlan9KenCC())
+    return "e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-"
+           "i128:64-n32:64-S128-Fn32";
   return Endian + "-m:e" + Ptr32 +
          "-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-"
          "n32:64-S128-Fn32";

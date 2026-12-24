@@ -37,6 +37,10 @@ public:
                        bool JIT, bool IsLittleEndian);
 
   ~AArch64TargetMachine() override;
+  unsigned getSjLjDataSize() const override {
+    return getTargetTriple().isPlan9KenCC() ? 64 : DefaultSjLjDataSize;
+  }
+
   const AArch64Subtarget *getSubtargetImpl(const Function &F) const override;
   // DO NOT IMPLEMENT: There is no such thing as a valid default subtarget,
   // subtargets are per-function entities based on the target-specific

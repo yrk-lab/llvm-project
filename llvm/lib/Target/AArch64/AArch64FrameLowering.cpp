@@ -570,6 +570,11 @@ bool AArch64FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   const TargetRegisterInfo *RegInfo = MF.getSubtarget().getRegisterInfo();
   const AArch64FunctionInfo &AFI = *MF.getInfo<AArch64FunctionInfo>();
 
+  // 7c's calls clobber it, so have one only where SP will not do.
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return MFI.hasVarSizedObjects() || MFI.isFrameAddressTaken() ||
+           MFI.hasOpaqueSPAdjustment() || RegInfo->hasStackRealignment(MF);
+
   // Win64 EH requires a frame pointer if funclets are present, as the locals
   // are accessed off the frame pointer in both the parent function and the
   // funclets.
@@ -663,6 +668,10 @@ bool AArch64FrameLowering::hasReservedCallFrame(
   // code, which issues a probe if `hasVarSizedObjects` return true, or by the
   // most recent variable-sized object allocation. Changing the condition here
   // may need to be followed up by changes to the probe issuing logic.
+
+  // spillFPBP needs the word at SP around calls.
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC() && hasFP(MF))
+    return false;
   return !MF.getFrameInfo().hasVarSizedObjects();
 }
 
@@ -1229,14 +1238,217 @@ void AArch64FrameLowering::emitPacRetPlusLeafHardening(
   }
 }
 
+/// What the prologue takes from SP.  A function that calls keeps its link
+/// register at the bottom.  Without a frame pointer that is the free word of
+/// the outgoing arguments, which are part of the frame; with one they are not,
+/// and it gets room of its own.
+uint64_t
+AArch64FrameLowering::getKenCCFrameSize(const MachineFunction &MF) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  uint64_t A = 16;
+  if (MF.getSubtarget().getRegisterInfo()->hasStackRealignment(MF))
+    A = std::max<uint64_t>(A, MFI.getMaxAlign().value());
+  uint64_t Size = alignTo(MFI.getStackSize(), A);
+  if (MFI.hasCalls())
+    Size = hasFP(MF) ? Size + A : std::max<uint64_t>(Size, 16);
+  return Size;
+}
+
+StackOffset AArch64FrameLowering::getKenCCFrameIndexReference(
+    const MachineFunction &MF, int FI, Register &FrameReg) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const AArch64RegisterInfo *RegInfo =
+      MF.getSubtarget<AArch64Subtarget>().getRegisterInfo();
+  int64_t Offset = MFI.getObjectOffset(FI); // from SP at the function's entry
+
+  if (hasFP(MF) && (MFI.isFixedObjectIndex(FI) || !RegInfo->hasBasePointer(MF)))
+    FrameReg = AArch64::FP;
+  else {
+    FrameReg = hasFP(MF) ? RegInfo->getBaseRegister() : MCRegister(AArch64::SP);
+    Offset += getKenCCFrameSize(MF);
+  }
+  return StackOffset::getFixed(Offset);
+}
+
+/// Make the frame as 7l does, so that elf2obj can leave it to 7l and Plan 9's
+/// debuggers can read the stack: the link register is at SP, and as much of
+/// the frame as fits is allocated by the instruction that stores it.  The
+/// frame pointer, if there is one, is SP at the function's entry.
+void AArch64FrameLowering::emitKenCCPrologue(MachineFunction &MF,
+                                             MachineBasicBlock &MBB) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const AArch64Subtarget &STI = MF.getSubtarget<AArch64Subtarget>();
+  const AArch64InstrInfo *TII = STI.getInstrInfo();
+  const AArch64RegisterInfo *RegInfo = STI.getRegisterInfo();
+  MachineBasicBlock::iterator I = MBB.begin();
+  DebugLoc DL;
+
+  int64_t Size = getKenCCFrameSize(MF);
+  int64_t Save = MFI.hasCalls() ? std::min<int64_t>(Size, 0xf0) : 0;
+
+  if (Size > Save)
+    emitFrameOffset(MBB, I, DL, AArch64::SP, AArch64::SP,
+                    StackOffset::getFixed(Save - Size), TII,
+                    MachineInstr::FrameSetup);
+  if (Save)
+    BuildMI(MBB, I, DL, TII->get(AArch64::STRXpre), AArch64::SP)
+        .addReg(AArch64::LR)
+        .addReg(AArch64::SP)
+        .addImm(-Save)
+        .setMIFlag(MachineInstr::FrameSetup);
+  if (!hasFP(MF))
+    return;
+
+  emitFrameOffset(MBB, I, DL, AArch64::FP, AArch64::SP,
+                  StackOffset::getFixed(Size), TII, MachineInstr::FrameSetup);
+  if (!RegInfo->hasBasePointer(MF))
+    return;
+
+  // AND cannot read SP.
+  Register Base = RegInfo->getBaseRegister();
+  uint64_t Mask = ~(MFI.getMaxAlign().value() - 1);
+  emitFrameOffset(MBB, I, DL, Base, AArch64::SP, StackOffset(), TII,
+                  MachineInstr::FrameSetup);
+  BuildMI(MBB, I, DL, TII->get(AArch64::ANDXri), AArch64::SP)
+      .addReg(Base)
+      .addImm(AArch64_AM::encodeLogicalImmediate(Mask, 64))
+      .setMIFlag(MachineInstr::FrameSetup);
+  emitFrameOffset(MBB, I, DL, Base, AArch64::SP, StackOffset(), TII,
+                  MachineInstr::FrameSetup);
+}
+
+void AArch64FrameLowering::emitKenCCEpilogue(MachineFunction &MF,
+                                             MachineBasicBlock &MBB) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const AArch64InstrInfo *TII =
+      MF.getSubtarget<AArch64Subtarget>().getInstrInfo();
+  MachineBasicBlock::iterator I = MBB.getFirstTerminator();
+  DebugLoc DL;
+  if (I != MBB.end())
+    DL = I->getDebugLoc();
+
+  int64_t Size = getKenCCFrameSize(MF);
+  int64_t Save = MFI.hasCalls() ? std::min<int64_t>(Size, 0xf0) : 0;
+
+  if (hasFP(MF))
+    emitFrameOffset(MBB, I, DL, AArch64::SP, AArch64::FP,
+                    StackOffset::getFixed(-Size), TII,
+                    MachineInstr::FrameDestroy);
+  if (Save)
+    BuildMI(MBB, I, DL, TII->get(AArch64::LDRXpost), AArch64::SP)
+        .addReg(AArch64::LR, RegState::Define)
+        .addReg(AArch64::SP)
+        .addImm(Save)
+        .setMIFlag(MachineInstr::FrameDestroy);
+  if (Size > Save)
+    emitFrameOffset(MBB, I, DL, AArch64::SP, AArch64::SP,
+                    StackOffset::getFixed(Size - Save), TII,
+                    MachineInstr::FrameDestroy);
+}
+
+bool AArch64FrameLowering::enableShrinkWrapping(
+    const MachineFunction &MF) const {
+  return !MF.getSubtarget<AArch64Subtarget>().isTargetKenCC();
+}
+
+void AArch64FrameLowering::restoreKenCCBasePointer(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator I) const {
+  const MachineFunction &MF = *MBB.getParent();
+  const AArch64Subtarget &STI = MF.getSubtarget<AArch64Subtarget>();
+  const AArch64InstrInfo *TII = STI.getInstrInfo();
+  const AArch64RegisterInfo *RegInfo = STI.getRegisterInfo();
+  if (!RegInfo->hasBasePointer(MF))
+    return;
+
+  Register Base = RegInfo->getBaseRegister();
+  uint64_t Mask = ~(MF.getFrameInfo().getMaxAlign().value() - 1);
+  emitFrameOffset(MBB, I, DebugLoc(), Base, AArch64::FP,
+                  StackOffset::getFixed(-(int64_t)getKenCCFrameSize(MF)), TII);
+  BuildMI(MBB, I, DebugLoc(), TII->get(AArch64::ANDXri), Base)
+      .addReg(Base)
+      .addImm(AArch64_AM::encodeLogicalImmediate(Mask, 64));
+}
+
+/// 7c's functions save no registers, and its setjmp and the thread library's
+/// switches restore none but SP.  So the caller keeps the frame pointer in the
+/// free word at SP during each call, and the base pointer above the arguments.
+void AArch64FrameLowering::spillFPBP(MachineFunction &MF) const {
+  const AArch64Subtarget &STI = MF.getSubtarget<AArch64Subtarget>();
+  if (!STI.isTargetKenCC() || !hasFP(MF))
+    return;
+  const AArch64InstrInfo *TII = STI.getInstrInfo();
+  const AArch64RegisterInfo *RegInfo = STI.getRegisterInfo();
+  bool HasBP = RegInfo->hasBasePointer(MF);
+
+  for (MachineBasicBlock &MBB : MF) {
+    MachineInstr *Setup = nullptr;
+    for (MachineBasicBlock::iterator I = MBB.begin(); I != MBB.end();) {
+      MachineInstr &MI = *I++;
+      if (MI.getOpcode() == TII->getCallFrameSetupOpcode())
+        Setup = &MI;
+      if (!MI.isCall() || MI.isTerminator() || MI.isInlineAsm())
+        continue;
+      if (!Setup)
+        report_fatal_error("call without a call frame in " + MF.getName());
+      MachineBasicBlock::iterator Destroy = I;
+      while (Destroy != MBB.end() &&
+             Destroy->getOpcode() != TII->getCallFrameDestroyOpcode())
+        ++Destroy;
+
+      const DebugLoc &DL = MI.getDebugLoc();
+      auto Keep = [&](Register Reg, int64_t Offset) {
+        BuildMI(MBB, MI, DL, TII->get(AArch64::STRXui))
+            .addReg(Reg)
+            .addReg(AArch64::SP)
+            .addImm(Offset / 8);
+        BuildMI(MBB, std::next(MI.getIterator()), DL, TII->get(AArch64::LDRXui),
+                Reg)
+            .addReg(AArch64::SP)
+            .addImm(Offset / 8);
+      };
+      Keep(AArch64::FP, 0);
+      if (HasBP) {
+        int64_t Amount = alignTo(Setup->getOperand(0).getImm(), 16);
+        if (Amount >= 32760)
+          report_fatal_error("too many arguments in " + MF.getName());
+        Keep(RegInfo->getBaseRegister(), Amount);
+        Setup->getOperand(0).setImm(Amount + 16);
+        MachineFrameInfo &MFI = MF.getFrameInfo();
+        MFI.setMaxCallFrameSize(
+            std::max<uint64_t>(MFI.getMaxCallFrameSize(), Amount + 16));
+        if (Destroy != MBB.end())
+          Destroy->getOperand(0).setImm(Amount + 16);
+      }
+
+      // When setjmp returns again its call frame must still be there, so it
+      // stays until the function returns.
+      bool ReturnsTwice = false;
+      for (const MachineOperand &MO : MI.operands())
+        if (MO.isGlobal())
+          if (auto *F = dyn_cast<Function>(MO.getGlobal()))
+            ReturnsTwice |= F->hasFnAttribute(Attribute::ReturnsTwice);
+      if (ReturnsTwice && Destroy != MBB.end()) {
+        if (I == Destroy)
+          ++I;
+        Destroy->eraseFromParent();
+      }
+      Setup = nullptr;
+    }
+  }
+}
+
 void AArch64FrameLowering::emitPrologue(MachineFunction &MF,
                                         MachineBasicBlock &MBB) const {
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return emitKenCCPrologue(MF, MBB);
   AArch64PrologueEmitter PrologueEmitter(MF, MBB, *this);
   PrologueEmitter.emitPrologue();
 }
 
 void AArch64FrameLowering::emitEpilogue(MachineFunction &MF,
                                         MachineBasicBlock &MBB) const {
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return emitKenCCEpilogue(MF, MBB);
   AArch64EpilogueEmitter EpilogueEmitter(MF, MBB, *this);
   EpilogueEmitter.emitEpilogue();
 }
@@ -1368,6 +1580,8 @@ int AArch64FrameLowering::getSEHFrameIndexOffset(const MachineFunction &MF,
 StackOffset AArch64FrameLowering::resolveFrameIndexReference(
     const MachineFunction &MF, int FI, Register &FrameReg, bool PreferFP,
     bool ForSimm) const {
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return getKenCCFrameIndexReference(MF, FI, FrameReg);
   const auto &MFI = MF.getFrameInfo();
   int64_t ObjectOffset = MFI.getObjectOffset(FI);
   bool isFixed = MFI.isFixedObjectIndex(FI);
@@ -2525,6 +2739,8 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
   const AArch64Subtarget &Subtarget = MF.getSubtarget<AArch64Subtarget>();
 
   TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
+  if (Subtarget.isTargetKenCC())
+    return;
   const AArch64RegisterInfo *RegInfo = Subtarget.getRegisterInfo();
   AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
   unsigned UnspilledCSGPR = AArch64::NoRegister;
@@ -3011,6 +3227,14 @@ void AArch64FrameLowering::processFunctionBeforeFrameFinalized(
     MachineFunction &MF, RegScavenger *RS) const {
   assert(getStackGrowthDirection() == TargetFrameLowering::StackGrowsDown &&
          "Upwards growing stack unsupported");
+
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC()) {
+    // Everything may be in use where an offset needs a register.
+    MachineFrameInfo &MFI = MF.getFrameInfo();
+    if (RS && MFI.estimateStackSize(MF) + 16 > DefaultSafeSPDisplacement)
+      RS->addScavengingFrameIndex(MFI.CreateSpillStackObject(8, Align(8)));
+    return;
+  }
 
   (void)determineSVEStackSizes(MF, AssignObjectOffsets::Yes);
 
@@ -3558,6 +3782,8 @@ StackOffset AArch64FrameLowering::getFrameIndexReferencePreferSP(
     const MachineFunction &MF, int FI, Register &FrameReg,
     bool IgnoreSPUpdates) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return getKenCCFrameIndexReference(MF, FI, FrameReg);
   if (IgnoreSPUpdates) {
     LLVM_DEBUG(dbgs() << "Offset from the SP for " << FI << " is "
                       << MFI.getObjectOffset(FI) << "\n");

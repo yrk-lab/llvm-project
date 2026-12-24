@@ -317,6 +317,9 @@ public:
   bool isWindowsArm64EC() const { return TargetTriple.isWindowsArm64EC(); }
   bool isLFI() const { return TargetTriple.isLFI(); }
 
+  /// The calling convention of Plan 9's 7c, and objects for 7l.
+  bool isTargetKenCC() const { return TargetTriple.isPlan9KenCC(); }
+
   bool isTargetCOFF() const { return TargetTriple.isOSBinFormatCOFF(); }
   bool isTargetELF() const { return TargetTriple.isOSBinFormatELF(); }
   bool isTargetMachO() const { return TargetTriple.isOSBinFormatMachO(); }

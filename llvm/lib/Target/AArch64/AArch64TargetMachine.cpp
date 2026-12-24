@@ -346,6 +346,9 @@ getEffectiveAArch64CodeModel(const Triple &TT,
     }
     return *CM;
   }
+  // One instruction for each address, which elf2obj turns into one of 7l's.
+  if (TT.isPlan9KenCC())
+    return CodeModel::Tiny;
   // The default MCJIT memory managers make no guarantees about where they can
   // find an executable page; JITed code needs to be able to refer to globals
   // no matter how far away they are.
@@ -409,7 +412,7 @@ AArch64TargetMachine::AArch64TargetMachine(const Target &T, const Triple &TT,
 
   // Enable GlobalISel at or below EnableGlobalISelAt0, unless this is
   // MachO/CodeModel::Large, which GlobalISel does not support.
-  if (TargetSupportsGISel && EnableGlobalISelAtO != -1 &&
+  if (TargetSupportsGISel && !TT.isPlan9KenCC() && EnableGlobalISelAtO != -1 &&
       (static_cast<int>(getOptLevel()) <= EnableGlobalISelAtO ||
        (!GlobalISelFlag && !Options.EnableGlobalISel))) {
     setGlobalISel(true);
@@ -422,7 +425,7 @@ AArch64TargetMachine::AArch64TargetMachine(const Target &T, const Triple &TT,
   setMachineOutliner(true);
 
   // AArch64 supports default outlining behaviour.
-  setSupportsDefaultOutlining(true);
+  setSupportsDefaultOutlining(!TT.isPlan9KenCC());
 
   // AArch64 supports the debug entry values.
   setSupportsDebugEntryValues(true);
@@ -738,9 +741,11 @@ bool AArch64PassConfig::addPreISel() {
   // FIXME: On AArch64, this depends on the type.
   // Basically, the addressable offsets are up to 4095 * Ty.getSizeInBytes().
   // and the offset has to be a multiple of the related size in bytes.
-  if ((TM->getOptLevel() != CodeGenOptLevel::None &&
-       EnableGlobalMerge == cl::boolOrDefault::BOU_UNSET) ||
-      EnableGlobalMerge == cl::boolOrDefault::BOU_TRUE) {
+  // 7l gives a variable one name, and has none inside another.
+  if (!TM->getTargetTriple().isPlan9KenCC() &&
+      ((TM->getOptLevel() != CodeGenOptLevel::None &&
+        EnableGlobalMerge == cl::boolOrDefault::BOU_UNSET) ||
+       EnableGlobalMerge == cl::boolOrDefault::BOU_TRUE)) {
     bool OnlyOptimizeForSize =
         (TM->getOptLevel() < CodeGenOptLevel::Aggressive) &&
         (EnableGlobalMerge == cl::boolOrDefault::BOU_UNSET);

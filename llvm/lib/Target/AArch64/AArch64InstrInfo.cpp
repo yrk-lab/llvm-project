@@ -2524,6 +2524,15 @@ bool AArch64InstrInfo::removeCmpToZeroOrOne(
 }
 
 bool AArch64InstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
+  if (MI.getOpcode() == AArch64::EH_SjLj_Dispatch) {
+    MI.getMF()
+        ->getSubtarget<AArch64Subtarget>()
+        .getFrameLowering()
+        ->restoreKenCCBasePointer(*MI.getParent(), MI);
+    MI.eraseFromParent();
+    return true;
+  }
+
   if (MI.getOpcode() != TargetOpcode::LOAD_STACK_GUARD &&
       MI.getOpcode() != AArch64::CATCHRET &&
       MI.getOpcode() != AArch64::STACK_GUARD_UNMIX)

@@ -383,6 +383,10 @@ AArch64Subtarget::AArch64Subtarget(const Triple &TT, StringRef CPU,
   if (AArch64::isX18ReservedByDefault(TT))
     ReserveXRegister.set(18);
 
+  // 7c's static base, and the kernel's extern register variables.
+  if (isTargetKenCC())
+    ReserveXRegister.set(26, 29);
+
   CallLoweringInfo.reset(new AArch64CallLowering(*getTargetLowering()));
   InlineAsmLoweringInfo.reset(new InlineAsmLowering(getTargetLowering()));
   Legalizer.reset(new AArch64LegalizerInfo(*this));
@@ -440,6 +444,10 @@ AArch64Subtarget::ClassifyGlobalReference(const GlobalValue *GV,
   // absolute relocation on all global addresses.
   if (TM.getCodeModel() == CodeModel::Large && isTargetMachO())
     return AArch64II::MO_GOT;
+
+  // 7l has neither a GOT nor weak references.
+  if (isTargetKenCC())
+    return AArch64II::MO_NO_FLAG;
 
   // All globals dynamically protected by MTE must have their address tags
   // synthesized. This is done by having the loader stash the tag in the GOT

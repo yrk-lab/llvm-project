@@ -169,6 +169,11 @@ public:
 
   SDValue ReconstructShuffle(SDValue Op, SelectionDAG &DAG) const;
 
+  MachineBasicBlock *EmitSjLjLongJmp(MachineInstr &MI,
+                                     MachineBasicBlock *BB) const;
+  MachineBasicBlock *EmitSjLjDispatch(MachineInstr &MI,
+                                      MachineBasicBlock *BB) const;
+
   MachineBasicBlock *EmitF128CSEL(MachineInstr &MI,
                                   MachineBasicBlock *BB) const;
 
