@@ -141,7 +141,9 @@ __mul_overflowed(unsigned short __a, _Tp __b, unsigned short& __r) {
 template <typename _Tp>
 inline _LIBCPP_CONSTEXPR_SINCE_CXX23 _LIBCPP_HIDE_FROM_ABI bool __mul_overflowed(_Tp __a, _Tp __b, _Tp& __r) {
   static_assert(is_unsigned<_Tp>::value, "");
-  return __builtin_mul_overflow(__a, __b, &__r);
+  // edg9: no generic __builtin_mul_overflow in the Plan 9 compilers
+  __r = static_cast<_Tp>(static_cast<unsigned long long>(__a) * static_cast<unsigned long long>(__b));
+  return __a != 0 && __r / __a != __b;
 }
 
 template <typename _Tp, typename _Up>

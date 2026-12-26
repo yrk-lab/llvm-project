@@ -16,6 +16,8 @@
 #include <__memory/pointer_traits.h>
 #include <__type_traits/enable_if.h>
 #include <__type_traits/is_convertible.h>
+#include <__type_traits/remove_const.h>
+#include <__type_traits/remove_pointer.h>
 #include <cstddef>
 
 #if !defined(_LIBCPP_HAS_NO_PRAGMA_SYSTEM_HEADER)
@@ -198,7 +200,14 @@ typename __wrap_iter<_Iter1>::difference_type
 operator-(const __wrap_iter<_Iter1>& __x, const __wrap_iter<_Iter2>& __y) _NOEXCEPT
 #endif // C++03
 {
+#ifdef __EDG__
+    // edg9: 6c cannot subtract pointers to a const struct whose const
+    // type was made before the struct was complete; unqualified, it can
+    return const_cast<typename remove_const<typename remove_pointer<_Iter1>::type>::type*>(__x.base()) -
+           const_cast<typename remove_const<typename remove_pointer<_Iter2>::type>::type*>(__y.base());
+#else
     return __x.base() - __y.base();
+#endif
 }
 
 template <class _Iter1>

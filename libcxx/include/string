@@ -677,8 +677,7 @@ _LIBCPP_HIDE_FROM_ABI _LIBCPP_CONSTEXPR_SINCE_CXX20
 basic_string<_CharT, _Traits, _Allocator>
 operator+(const basic_string<_CharT, _Traits, _Allocator>& __x, _CharT __y);
 
-extern template _LIBCPP_EXPORTED_FROM_ABI string operator+
-    <char, char_traits<char>, allocator<char> >(char const*, string const&);
+// edg9: no extern templates (see _LIBCPP_DECLARE)
 
 template <class _Iter>
 struct __string_is_trivial_iterator : public false_type {};
@@ -790,12 +789,12 @@ private:
     // previous definition that did not use bit fields. This is because on
     // some platforms bit fields have a default size rather than the actual
     // size used, e.g., it is 4 bytes on AIX. See D128285 for details.
+    // edg9: no bit fields, which the Plan 9 compilers lay out in
+    // int-sized units and pad to the struct alignment: the low bit
+    // of the first byte is still the long flag (little endian).
     struct __long
     {
-        struct _LIBCPP_PACKED {
-            size_type __is_long_ : 1;
-            size_type __cap_ : sizeof(size_type) * CHAR_BIT - 1;
-        };
+        size_type __cap_;       // __cap / __endian_factor << 1 | 1
         size_type __size_;
         pointer   __data_;
     };
@@ -805,11 +804,7 @@ private:
 
     struct __short
     {
-        struct _LIBCPP_PACKED {
-            unsigned char __is_long_ : 1;
-            unsigned char __size_ : 7;
-        };
-        char __padding_[sizeof(value_type) - 1];
+        value_type __size_;     // __size << 1 | 0, in the low byte
         value_type __data_[__min_cap];
     };
 
@@ -1731,7 +1726,7 @@ private:
     bool __is_long() const _NOEXCEPT {
         if (__libcpp_is_constant_evaluated())
             return true;
-        return __r_.first().__s.__is_long_;
+        return __r_.first().__s.__size_ & 1;
     }
 
     static _LIBCPP_HIDE_FROM_ABI _LIBCPP_CONSTEXPR_SINCE_CXX20 void __begin_lifetime(pointer __begin, size_type __n) {
@@ -1814,15 +1809,14 @@ private:
     void __set_short_size(size_type __s) _NOEXCEPT {
         _LIBCPP_ASSERT_INTERNAL(
             __s < __min_cap, "__s should never be greater than or equal to the short string capacity");
-        __r_.first().__s.__size_ = __s;
-        __r_.first().__s.__is_long_ = false;
+        __r_.first().__s.__size_ = (value_type)(__s << 1);
     }
 
     _LIBCPP_HIDE_FROM_ABI _LIBCPP_CONSTEXPR_SINCE_CXX20
     size_type __get_short_size() const _NOEXCEPT {
         _LIBCPP_ASSERT_INTERNAL(
-            !__r_.first().__s.__is_long_, "String has to be short when trying to get the short size");
-        return __r_.first().__s.__size_;
+            !(__r_.first().__s.__size_ & 1), "String has to be short when trying to get the short size");
+        return (unsigned char)__r_.first().__s.__size_ >> 1;
     }
 
     _LIBCPP_HIDE_FROM_ABI _LIBCPP_CONSTEXPR_SINCE_CXX20
@@ -1837,13 +1831,12 @@ private:
 
     _LIBCPP_HIDE_FROM_ABI _LIBCPP_CONSTEXPR_SINCE_CXX20
     void __set_long_cap(size_type __s) _NOEXCEPT {
-        __r_.first().__l.__cap_ = __s / __endian_factor;
-        __r_.first().__l.__is_long_ = true;
+        __r_.first().__l.__cap_ = (__s / __endian_factor) << 1 | 1;
     }
 
     _LIBCPP_HIDE_FROM_ABI _LIBCPP_CONSTEXPR_SINCE_CXX20
     size_type __get_long_cap() const _NOEXCEPT {
-        return __r_.first().__l.__cap_ * __endian_factor;
+        return (__r_.first().__l.__cap_ >> 1) * __endian_factor;
     }
 
     _LIBCPP_HIDE_FROM_ABI _LIBCPP_CONSTEXPR_SINCE_CXX20
@@ -2060,7 +2053,9 @@ private:
 
 // These declarations must appear before any functions are implicitly used
 // so that they have the correct visibility specifier.
-#define _LIBCPP_DECLARE(...) extern template __VA_ARGS__;
+// edg9: no extern templates: each program instantiates what it uses,
+// as there is no prelinker and no shared library
+#define _LIBCPP_DECLARE(...)
 #ifdef _LIBCPP_ABI_STRING_OPTIMIZED_EXTERNAL_INSTANTIATION
     _LIBCPP_STRING_UNSTABLE_EXTERN_TEMPLATE_LIST(_LIBCPP_DECLARE, char)
 #   ifndef _LIBCPP_HAS_NO_WIDE_CHARACTERS

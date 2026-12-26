@@ -546,7 +546,9 @@
 #  elif defined(_LIBCPP_WIN32API)
 #    define _LIBCPP_USING_WIN32_RANDOM
 #  else
-#    define _LIBCPP_USING_DEV_RANDOM
+// edg9: arc4random, which rt/stdlib.c gives from truerand(2), the
+// kernel's /dev/random
+#    define _LIBCPP_USING_ARC4_RANDOM
 #  endif
 
 #  if !defined(_LIBCPP_LITTLE_ENDIAN) && !defined(_LIBCPP_BIG_ENDIAN)
@@ -1198,7 +1200,11 @@ __sanitizer_verify_double_ended_contiguous_container(const void*, const void*, c
 #    define _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE
 #  endif
 
-#  if __has_feature(cxx_atomic) || __has_extension(c_atomic) || __has_keyword(_Atomic)
+#  if defined(__EDG__)
+// EDG's C for the Plan 9 compilers, which have no _Atomic: the GCC
+// builtins are calls to the runtime's __atomic_*_N
+#    define _LIBCPP_HAS_GCC_ATOMIC_IMP
+#  elif __has_feature(cxx_atomic) || __has_extension(c_atomic) || __has_keyword(_Atomic)
 #    define _LIBCPP_HAS_C_ATOMIC_IMP
 #  elif defined(_LIBCPP_COMPILER_GCC)
 #    define _LIBCPP_HAS_GCC_ATOMIC_IMP
