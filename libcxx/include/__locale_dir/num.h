@@ -495,7 +495,7 @@ protected:
         break;
       // __val = (__val * __base) + __offset
       __overflowed |= __builtin_mul_overflow(__val, __base, std::addressof(__val)) ||
-                      __builtin_add_overflow(__val, __offset, std::addressof(__val));
+                      __builtin_add_overflow(__val, static_cast<_Unsigned>(__offset), std::addressof(__val));
       __parsed_num = true;
       ++__dc;
     }
