@@ -3,16 +3,18 @@
 # (--target=...-unknown-plan9-kencc), with this tree's clang, and
 # install it into the sysroot; interop.md describes it:
 #
-#	[objtype=arm64] plan9/build-kencc-cxx.sh root bindir builddir
+#	[objtype=arm64] [cxx9=dir] plan9/build-kencc-cxx.sh root bindir builddir
 #
 # root: the 9front tree (sysroot); bindir: clang, elf2obj and llvm-ar;
-# builddir: where to build.  libc++, libc++abi and the C runtime under
-# them (cxx/rt) become one library.
+# builddir: where to build.  cxx9 is a checkout of the C library under
+# libc++, ~/cxx9 if not said, at the revision in cxx/cxx9rev.  libc++,
+# libc++abi and it become one library.
 set -e
 root=$1
 bin=$2
 build=$3
 objtype=${objtype:-amd64}
+cxx9=${cxx9:-$HOME/cxx9}
 case $objtype in
 amd64)	target=x86_64-unknown-plan9-kencc O=6;;
 arm64)	target=aarch64-unknown-plan9-kencc O=7;;
@@ -22,9 +24,10 @@ src=$(cd "$(dirname "$0")/.." && pwd)
 inc=$root/sys/include/clang/kencc-c++
 lib=$root/$objtype/lib/clang/kencc
 
-mkdir -p "$inc" "$lib" "$build/rt"
+mkdir -p "$inc" "$lib" "$build/rt" "$build/clang"
 rm -rf "$inc/c"
-cp -r "$src/plan9/cxx/include" "$inc/c"
+cp -r "$cxx9/include" "$inc/c"
+cp -r "$cxx9/clang/include/." "$inc/c"
 
 cmake -G Ninja -S "$src/runtimes" -B "$build" \
 	-DCMAKE_TOOLCHAIN_FILE="$src/plan9/cmake/plan9-kencc-$objtype.cmake" \
@@ -60,13 +63,16 @@ ninja -C "$build" -k 0 ${jobs:+-j $jobs} cxx cxxabi
 ninja -C "$build" install-cxx-headers install-cxxabi-headers
 
 cc="$bin/clang --target=$target --sysroot=$root -O2"
-for f in "$src"/plan9/cxx/rt/*.c; do
-	o=$build/rt/$(basename "$f" .c).$O
-	case $f in
-	*/libthread.c)	$cc -I "$root/sys/src/libthread" -c "$f" -o "$o";;
-	*/langinfo.c)	$cc -isystem "$inc/c" -c "$f" -o "$o";;
-	*)	$cc -Wno-c23-extensions -c "$f" -o "$o";;
-	esac
+# cxx9's files.mk: CXXRT and CXXCLANG, the names of the sources
+list() {
+	sed -n ':a; /\\$/{N; s/\\\n//; ba}; s/^'"$1"'=//p' "$cxx9/files.mk"
+}
+for f in $(list CXXRT) tm9front; do
+	$cc -Wno-c23-extensions -c "$cxx9/rt/$f.c" -o "$build/rt/$f.$O"
+done
+for f in $(list CXXCLANG) callmain; do
+	$cc -Wno-c23-extensions -I "$cxx9/rt" -I "$root/sys/src/libthread" \
+		-c "$cxx9/clang/$f.c" -o "$build/clang/$f.$O"
 done
 $cc -isystem "$inc/c" -c "$src/compiler-rt/lib/builtins/emutls.c" -o "$build/rt/emutls.$O"
 for f in udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
@@ -75,12 +81,12 @@ for f in udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
 done
 
 # the function-local statics' guards and thread_local's destructors are
-# cxx/rt/thread.c's, and the threads' caught exceptions unwind.c's
-mv "$build/rt/callmain.$O" "$lib/"
+# cxx9's rt/thread.c's, and the threads' caught exceptions unwind.c's
+mv "$build/clang/callmain.$O" "$lib/"
 mkdir -p "$root/rc/bin"
-cp "$src/plan9/cxx/c++l" "$root/rc/bin/"
-cp "$src/plan9/cxx/clang++" "$root/rc/bin/"
+cp "$cxx9/clang/c++l" "$root/rc/bin/"
+cp "$cxx9/clang/clang++" "$root/rc/bin/"
 rm -f "$lib/libc++.a"
-"$bin/llvm-ar" rcs "$lib/libc++.a" "$build"/rt/*.$O $(find "$build/libcxx" "$build/libcxxabi" \
+"$bin/llvm-ar" rcs "$lib/libc++.a" "$build"/rt/*.$O "$build"/clang/*.$O $(find "$build/libcxx" "$build/libcxxabi" \
 	-name '*.o' ! -name 'cxa_guard.*' ! -name 'cxa_thread_atexit.*' \
 	! -name 'cxa_exception_storage.*' ! -path '*experimental*' | sort)
