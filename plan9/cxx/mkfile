@@ -1,10 +1,14 @@
 MKSHELL=rc
 # libc++ and the C library under it, for C++ that mixes with the system's
 # own compilers: what build-kencc-cxx.sh does elsewhere, on Plan 9.
+# The C library, its headers, c++l and clang++ come from a checkout of
+# cxx9, at the revision in cxx9rev.
 #
-#	mk [ROOT=/dir] install
+#	mk [ROOT=/dir] [CXX9=/dir] install
 
 ROOT=
+CXX9=$home/src/cxx9
+SYS=9front
 CC=clang
 AR=llvm-ar
 N=../native/$objtype/kencc
@@ -16,19 +20,20 @@ ARCH=`{echo $objtype | sed 's/amd64/x86_64/; s/arm64/aarch64/'}
 C=$CC --target=$ARCH-unknown-plan9-kencc -O2 -c
 INT128=udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
 	floatuntidf floatuntisf fixdfti fixunsdfti fixsfti fixunssfti
-RT=`{ls rt/*.c | sed 's/\.c$//; s/^rt.//'}
-OBJ=${RT:%=obj/$objtype/%.$O} ${INT128:%=obj/$objtype/%.$O} obj/$objtype/emutls.$O
+<$CXX9/files.mk
+OBJ=${CXXRT:%=obj/$objtype/%.$O} obj/$objtype/tm$SYS.$O ${CXXCLANG:%=obj/$objtype/clang/%.$O} ${INT128:%=obj/$objtype/%.$O} obj/$objtype/emutls.$O
 
 install:V: headers
-	mk libcxx
-	mk obj/$objtype/libc++.a
+	mk $MKFLAGS libcxx
+	mk $MKFLAGS obj/$objtype/clang/callmain.$O obj/$objtype/libc++.a
 	mkdir -p $LIB
-	cp obj/$objtype/callmain.$O obj/$objtype/libc++.a $LIB/
-	cp c++l clang++ $"ROOT/rc/bin/
+	cp obj/$objtype/clang/callmain.$O obj/$objtype/libc++.a $LIB/
+	cp $CXX9/clang/c++l $CXX9/clang/clang++ $"ROOT/rc/bin/
 
 headers:V:
-	mkdir -p $INC/c $"ROOT/sys/include/clang/kencc obj/$objtype
-	dircp include $INC/c
+	mkdir -p $INC/c $"ROOT/sys/include/clang/kencc obj/$objtype/clang
+	dircp $CXX9/include $INC/c
+	dircp $CXX9/clang/include $INC/c
 	cp ../kencc/include/u.h $"ROOT/sys/include/clang/kencc/
 
 libcxx:V:
@@ -38,20 +43,20 @@ libcxx:V:
 	mv $INC/v1/__config_site $"ROOT/$objtype/include/clang/kencc-c++/v1/
 
 # the function-local statics' guards and thread_local's destructors are
-# rt/thread.c's, and the threads' caught exceptions unwind.c's
+# cxx9's rt/thread.c's, and the threads' caught exceptions unwind.c's
 obj/$objtype/libc++.a: $OBJ
 	rm -f $target
-	$AR rcs $target `{echo $prereq | sed 's/[^ ]*callmain[^ ]*//'} \
+	$AR rcs $target $prereq \
 		`{du -a $N/libcxx $N/libcxxabi | awk '{print $2}' | grep '\.o$' | \
 		grep -v 'cxa_guard|cxa_thread_atexit|cxa_exception_storage|experimental' | sort}
 
-obj/$objtype/libthread.$O: rt/libthread.c
-	$C -I /sys/src/libthread -o $target rt/libthread.c
-obj/$objtype/langinfo.$O: rt/langinfo.c
-	$C -isystem $INC/c -o $target rt/langinfo.c
+obj/$objtype/clang/libthread.$O: $CXX9/clang/libthread.c
+	$C -I$CXX9/rt -I/sys/src/libthread -o $target $prereq
+obj/$objtype/clang/%.$O: $CXX9/clang/%.c
+	$C -Wno-c23-extensions -I$CXX9/rt -o $target $prereq
 obj/$objtype/emutls.$O: $BUILTINS/emutls.c
 	$C -isystem $INC/c -o $target $BUILTINS/emutls.c
-obj/$objtype/%.$O: rt/%.c
-	$C -Wno-c23-extensions -o $target rt/$stem.c
+obj/$objtype/%.$O: $CXX9/rt/%.c
+	$C -Wno-c23-extensions -o $target $prereq
 obj/$objtype/%.$O: $BUILTINS/%.c
 	$C -o $target $BUILTINS/$stem.c

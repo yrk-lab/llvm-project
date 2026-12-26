@@ -2,13 +2,15 @@ MKSHELL=rc
 # Build and install clang, ld.lld and llvm-ar, and the C and C++ libraries
 # for them, on Plan 9 from a checkout; README.md says what that takes.
 #
-#	mk [NPROC=n] [ROOT=/dir] all
+#	mk [NPROC=n] [ROOT=/dir] [CXX9=/dir] all
 #
 # Each step installs what the next one needs.  native/$objtype has the
 # mkfiles and the generated code that cmake, tablegen and Python make
 # elsewhere (tools/mknative.py).
 
 ROOT=
+# cxx9, the C library under libc++ (cxx/cxx9rev is the revision)
+CXX9=$home/src/cxx9
 CC=clang
 AR=llvm-ar
 N=native/$objtype
@@ -17,7 +19,7 @@ INC=$ROOT/sys/include/clang
 STEPS=tools ape cxx kencc llvm
 
 all:V:
-	for(i in $STEPS) mk $i || exit $i
+	for(i in $STEPS) mk $MKFLAGS $i || exit $i
 
 # from clang's ELF files to a.out and to 6l's or 7l's objects
 tools:V:
@@ -41,7 +43,7 @@ cxx:V:
 # libc++ for objects that mix with those of 6c or 7c
 kencc:V:
 	cd cxx
-	mk 'ROOT='$"ROOT 'CC='$"CC 'AR='$"AR install
+	mk 'ROOT='$"ROOT 'CXX9='$CXX9 'CC='$"CC 'AR='$"AR install
 
 llvm:V:
 	@{cd $N/llvm && mk all} || exit build

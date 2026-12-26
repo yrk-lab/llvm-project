@@ -206,22 +206,24 @@ system's libraries:
 libc++ is version 23, built over the system's own libc rather than APE,
 so a program can use libdraw, libbio and libthread beside it.
 
-What is where, in plan9/cxx:
+The C library under libc++, with its headers and the scripts below, is
+cxx9 (github.com/yrk-lab/cxx9), which edg9, a port of another C++ front
+end, uses too; plan9/cxx/cxx9rev is the revision that goes with this
+tree.  What is where in it:
 
 - c++l, an rc script, links.  6l doesn't know constructors, so elf2obj
   gives each object's table of them a global name with its priority in it.
   c++l links once, sees with nm which tables came along, and links again
   with a list of them.  clang++ calls it when it links.
 - clang++, also an rc script, is clang's C++ driver on 9front.
-- rt/callmain.c replaces libc's _callmain, which _main calls.  It runs
+- clang/callmain.c replaces libc's _callmain, which _main calls.  It runs
   the constructors, then main, whose value becomes the exit status.  It
   also turns off the floating point traps, as C++ programs expect.
 - rt has the rest of the C library that ISO C and POSIX have and libc
-  lacks: stdio, threads, time, wide characters, locale.  It comes from
-  edg9, a port of another C++ front end.
-- rt/unwind.c throws exceptions; libc++abi decides who catches them.
-- include has the C headers for these.  The system's headers are searched
-  after them.
+  lacks: stdio, threads, time, wide characters, locale.
+- clang/unwind.c throws exceptions; libc++abi decides who catches them.
+- include and clang/include have the C headers for these.  The system's
+  headers are searched after them.
 
 How C++ code sees the system:
 
@@ -249,7 +251,8 @@ one; llvm-ar doesn't.
 
 A program that uses threads runs main on a 16 MB stack in shared memory,
 because a Plan 9 process's own stack is private to it.  Each std::thread
-is a process with a 4 MB stack.  In a program that uses libthread, with
+is a process with a 4 MB stack, or the size pthread_attr_setstacksize
+gave.  In a program that uses libthread, with
 threadmain, main stays where it is and each std::thread is a process that
 proccreate starts.  errno and thread_local variables are each std::thread's
 own; threadmain and libthread's other threads and processes share theirs.
@@ -276,7 +279,7 @@ other structs are copied, as 6c does.
 
 plan9/build-kencc-cxx.sh cross builds and installs all of it:
 
-    plan9/build-kencc-cxx.sh $root build/bin build-kencc-cxx
+    cxx9=$HOME/cxx9 plan9/build-kencc-cxx.sh $root build/bin build-kencc-cxx
 
 On Plan 9 itself mk kencc in this directory does (see README.md).
 
