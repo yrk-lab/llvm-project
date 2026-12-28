@@ -37,6 +37,12 @@ class X86TTIImpl final : public BasicTTIImplBase<X86TTIImpl> {
   const X86TargetLowering *getTLI() const { return TLI; }
 
 public:
+  // For 6l no call is a tail call (X86ISelLoweringCall.cpp), so a
+  // coroutine's transfer to another is an ordinary call
+  bool supportsTailCalls() const override {
+    return !ST->isTargetKenCC64();
+  }
+
   explicit X86TTIImpl(const X86TargetMachine *TM, const Function &F)
       : BaseT(TM, F.getDataLayout()), ST(TM->getSubtargetImpl(F)),
         TLI(ST->getTargetLowering()) {}
