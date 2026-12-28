@@ -4539,6 +4539,9 @@ ConstantAddress CodeGenModule::GetAddrOfTemplateParamObject(
   auto *GV = new llvm::GlobalVariable(getModule(), Init->getType(),
                                       /*isConstant=*/true, Linkage, Init, Name);
   setGVProperties(GV, TPO);
+  // The type's own alignment: without one, LLVM aligns a large global to
+  // 16, which some linkers (Plan 9's) do not give.
+  GV->setAlignment(Alignment.getAsAlign());
   if (supportsCOMDAT() && Linkage == llvm::GlobalValue::LinkOnceODRLinkage)
     GV->setComdat(TheModule.getOrInsertComdat(GV->getName()));
   Emitter.finalize(GV);
