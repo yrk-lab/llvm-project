@@ -683,6 +683,9 @@ target(Rel *r, s64 *off, char *where)
 
 	y = &syms[r->sym];
 	*off = r->add;
+	/* 6l has no weak references: one left undefined is to nothing, 0 */
+	if(y->shndx == 0 && y->bind == STB_WEAK)
+		return NULL;
 	if(y->sym != NULL)
 		return y->sym;
 	if(y->shndx == 0 || y->shndx >= (u32)nsect
@@ -1085,8 +1088,10 @@ text7(Sect *s)
 		w = get(s->off+pc, 4);
 		if(r < e && r->off == pc){
 			n = target(r, &off, s->sym->name);
-			if(n == NULL)
+			if(n == NULL){
+				error(s->sym->name, "relocation against nothing");
 				return;
+			}
 			if(r->type == R_AARCH64_CALL26 && off == 0)
 				prog(ABL, none(), mem(n, 0, 0));
 			else if(r->type == R_AARCH64_ADR_PREL_LO21 && far != NULL){

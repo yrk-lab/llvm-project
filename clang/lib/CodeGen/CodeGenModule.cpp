@@ -2198,6 +2198,10 @@ static bool shouldAssumeDSOLocal(const CodeGenModule &CGM,
 
   const llvm::Triple &TT = CGM.getTriple();
   const auto &CGOpts = CGM.getCodeGenOpts();
+  // Plan 9 programs are static, with no GOT: every symbol is the program's
+  if (TT.isOSPlan9())
+    return true;
+
   if (TT.isOSCygMing()) {
     // In MinGW, variables without DLLImport can still be automatically
     // imported from a DLL by the linker; don't mark variables that
