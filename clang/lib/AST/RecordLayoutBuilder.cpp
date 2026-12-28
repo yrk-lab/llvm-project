@@ -16,6 +16,7 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/RecordLayout.h"
 #include "clang/AST/VTableBuilder.h"
+#include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/MathExtras.h"
@@ -1307,10 +1308,23 @@ ItaniumRecordLayoutBuilder::LayoutBase(const BaseSubobjectInfo *Base) {
 
 /// Whether D is laid out as Plan 9's C compiler does it. In C++ that is what
 /// extern "C" is for; everything else has the layout that C++ code expects.
+/// With -fkencc-layout-dir, only records declared under those directories,
+/// the ones that code 6c compiled shares, are.
 static bool isKenCCRecord(const ASTContext &Context, const Decl *D) {
-  return Context.getTargetInfo().getTriple().isPlan9KenCC() &&
-         (!Context.getLangOpts().CPlusPlus ||
-          D->getDeclContext()->isExternCContext());
+  if (!Context.getTargetInfo().getTriple().isPlan9KenCC() ||
+      (Context.getLangOpts().CPlusPlus &&
+       !D->getDeclContext()->isExternCContext()))
+    return false;
+  const std::vector<std::string> &Dirs = Context.getLangOpts().KenCCLayoutDirs;
+  if (Dirs.empty())
+    return true;
+  const SourceManager &SM = Context.getSourceManager();
+  StringRef File = SM.getFilename(SM.getExpansionLoc(D->getLocation()));
+  for (const std::string &Dir : Dirs)
+    if (File.starts_with(Dir) &&
+        (File.size() == Dir.size() || File[Dir.size()] == '/'))
+      return true;
+  return false;
 }
 
 void ItaniumRecordLayoutBuilder::InitializeLayout(const Decl *D) {

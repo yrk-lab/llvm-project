@@ -507,6 +507,10 @@ public:
   /// (files, functions) should or should not be instrumented.
   std::vector<std::string> ProfileListFiles;
 
+  /// With the kencc target, the directories whose records get 6c's layout;
+  /// empty for all.
+  std::vector<std::string> KenCCLayoutDirs;
+
   clang::ObjCRuntime ObjCRuntime;
 
   CoreFoundationABI CFRuntime = CoreFoundationABI::Unspecified;

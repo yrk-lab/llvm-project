@@ -115,6 +115,12 @@ void Plan9::addClangTargetOptions(const ArgList &DriverArgs,
         "-Wno-error=incompatible-pointer-types",
         "-Wno-error=incompatible-function-pointer-types"})
     CC1Args.push_back(A);
+  // Records that keep 6c's layout only in these directories' files.
+  for (const Arg *A : DriverArgs.filtered(options::OPT_fkencc_layout_dir_EQ)) {
+    A->claim();
+    CC1Args.push_back(DriverArgs.MakeArgString(
+        Twine("-fkencc-layout-dir=") + A->getValue()));
+  }
   // Line numbers always, as 6c, in the version of DWARF elf2obj reads.
   CC1Args.push_back("-debug-info-kind=line-tables-only");
   CC1Args.push_back("-dwarf-version=4");
