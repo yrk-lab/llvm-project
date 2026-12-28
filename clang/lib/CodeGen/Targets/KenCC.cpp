@@ -22,12 +22,19 @@ namespace {
 /// returned as they are, with nothing said about the bits above a narrow one.
 /// The backend picks the registers and slots.  They have no C++, whose classes
 /// with a copy constructor or destructor stay where they are and are passed
-/// by address.
+/// by address.  On amd64 a function declared sysv_abi follows the System V
+/// convention instead, for code that is called from assembly or from a JIT.
 class KenCCABIInfo : public ABIInfo {
+  std::unique_ptr<TargetCodeGenInfo> SysV;
+
 public:
-  KenCCABIInfo(CodeGen::CodeGenTypes &CGT) : ABIInfo(CGT) {}
+  KenCCABIInfo(CodeGen::CodeGenTypes &CGT,
+               std::unique_ptr<TargetCodeGenInfo> SysV)
+      : ABIInfo(CGT), SysV(std::move(SysV)) {}
 
   void computeInfo(CGFunctionInfo &FI) const override {
+    if (SysV && FI.getCallingConvention() == llvm::CallingConv::X86_64_SysV)
+      return SysV->getABIInfo().computeInfo(FI);
     if (!getCXXABI().classifyReturnType(FI))
       FI.getReturnInfo() = classifyReturn(FI.getReturnType());
     for (auto &I : FI.arguments())
@@ -71,12 +78,18 @@ private:
 
 class KenCCTargetCodeGenInfo : public TargetCodeGenInfo {
 public:
-  KenCCTargetCodeGenInfo(CodeGen::CodeGenTypes &CGT)
-      : TargetCodeGenInfo(std::make_unique<KenCCABIInfo>(CGT)) {}
+  KenCCTargetCodeGenInfo(CodeGen::CodeGenTypes &CGT,
+                         std::unique_ptr<TargetCodeGenInfo> SysV)
+      : TargetCodeGenInfo(
+            std::make_unique<KenCCABIInfo>(CGT, std::move(SysV))) {}
 };
 } // namespace
 
 std::unique_ptr<TargetCodeGenInfo>
 CodeGen::createKenCCTargetCodeGenInfo(CodeGenModule &CGM) {
-  return std::make_unique<KenCCTargetCodeGenInfo>(CGM.getTypes());
+  std::unique_ptr<TargetCodeGenInfo> SysV;
+  if (CGM.getTriple().getArch() == llvm::Triple::x86_64)
+    SysV = createX86_64TargetCodeGenInfo(CGM, X86AVXABILevel::None);
+  return std::make_unique<KenCCTargetCodeGenInfo>(CGM.getTypes(),
+                                                  std::move(SysV));
 }

@@ -368,8 +368,9 @@ X86RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
     break;
   }
 
-  // 6c saves all registers in the caller.
-  if (Subtarget.isTargetKenCC64())
+  // 6c saves all registers in the caller.  A function declared sysv_abi
+  // follows System V.
+  if (Subtarget.isTargetKenCC64() && CC != CallingConv::X86_64_SysV)
     return CSR_NoRegs_SaveList;
 
   if (Is64Bit) {
@@ -517,7 +518,7 @@ X86RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
     break;
   }
 
-  if (Subtarget.isTargetKenCC64())
+  if (Subtarget.isTargetKenCC64() && CC != CallingConv::X86_64_SysV)
     return CSR_NoRegs_RegMask;
 
   // Unlike getCalleeSavedRegs(), we don't have MMI so we can't check
