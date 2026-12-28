@@ -3520,12 +3520,6 @@ def fms_extensions : Flag<["-"], "fms-extensions">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option, CLOption]>,
   HelpText<"Accept some non-standard constructs supported by the Microsoft compiler">,
   MarshallingInfoFlag<LangOpts<"MicrosoftExt">>, ImpliedByAnyOf<[fms_compatibility.KeyPath]>;
-def fkencc_layout_dir_EQ : Joined<["-"], "fkencc-layout-dir=">,
-  Group<f_Group>, Visibility<[ClangOption, CC1Option]>, MetaVarName<"<dir>">,
-  HelpText<"Lay out as Plan 9's C compiler does only the records declared in "
-           "files under <dir> (the system's headers), and the rest as C and "
-           "C++ do elsewhere">,
-  MarshallingInfoStringVector<LangOpts<"KenCCLayoutDirs">>;
 def fplan9_extensions : Flag<["-"], "fplan9-extensions">, Group<f_Group>,
   Visibility<[ClangOption, CC1Option]>,
   HelpText<"Accept the Plan 9 compilers' extensions to C: unnamed structure members that convert and can be named by their type">,
