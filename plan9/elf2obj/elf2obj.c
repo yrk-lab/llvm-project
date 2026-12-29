@@ -1290,8 +1290,19 @@ text7(Sect *s)
 		}else if(r < e && r->off == pc){
 			n = target(r, &off, s->sym->name);
 			if(n == NULL){
-				error(s->sym->name, "relocation against nothing");
-				return;
+				/* a weak name left undefined is 0, and code asks before it calls it */
+				if(r->type == R_AARCH64_ADR_PREL_LO21)
+					w = 0xd2800000 | w&31;	/* mov $0, Rd */
+				else if(r->type == R_AARCH64_CALL26
+				|| r->type == R_AARCH64_JUMP26)
+					w = 0xd4200000;	/* brk */
+				else{
+					error(s->sym->name, "relocation against nothing");
+					return;
+				}
+				prog(AWORD, none(), con((int)w));
+				r++;
+				continue;
 			}
 			if(r->type == R_AARCH64_CALL26 && off == 0)
 				prog(ABL, none(), mem(n, 0, 0));
@@ -1312,6 +1323,9 @@ text7(Sect *s)
 			r++;
 		}else if((w & 0xfffffc1f) == 0xd63f0000)
 			prog(ABL, none(), reg(IND, w>>5 & 31));
+		else if(w>>26 == 0x25 && (w<<6) == (u32)-(pc/4)<<6)
+			/* 7l saves R30 only where it sees a call */
+			prog(ABL, none(), mem(s->sym, 0, 0));
 		else
 			prog(AWORD, none(), con((int)w));
 	}

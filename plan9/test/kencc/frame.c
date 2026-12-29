@@ -111,6 +111,10 @@ static int va2(int k, ...){
 }
 static double hf(double a, int b, float c, vlong d, uchar e, double f){ return a + b*2 + c*4 + d*8 + e*16 + f*32; }
 extern int nowhere __attribute__((weak));
+extern int nofunc(int) __attribute__((weak));
+/* calls nothing but itself */
+static int __attribute__((noinline)) depth(int k, volatile int *v){ int w[4]; v[0] += k; w[k&3] = k; return k == 0 ? v[0] : depth(k-1, v) + ((volatile int*)w)[k&3]; }
+static int weakcall(int k){ return nofunc != 0 ? nofunc(k) : k+1; }
 static char pc = -1;
 static int sgn(void){ return pc < 0 && sizeof(long) == 4; }
 static vlong ret64(int k){ return (vlong)k << 33; }
@@ -148,6 +152,8 @@ void main(void){
 	T(va2(12, 1,1,1,1,1,1,1,1,1,1,1,1) == 132);
 	T(hf(1,1,1,1,1,1) == 63);
 	T(sgn());
+	T(&nowhere == 0 && weakcall(4) == 5);
+	{ int w = 0; T(depth(9, &w) == 90); }
 	{ int j, t = 0; for(j = -3; j < 40; j++) t = t*31 + dense(j); T(t == densesum()); }
 	T(ret64(5) == 5LL<<33);
 	T(wide((__int128)1<<70, 3) == (__int128)3<<70);
