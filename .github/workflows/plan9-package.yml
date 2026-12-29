@@ -14,12 +14,6 @@ permissions:
 concurrency:
   group: plan9-package-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-env:
-  CCACHE_DIR: ${{ github.workspace }}/ccache
-  CCACHE_COMPILERCHECK: content
-  CCACHE_MAXSIZE: 2G
-  CMAKE_C_COMPILER_LAUNCHER: ccache
-  CMAKE_CXX_COMPILER_LAUNCHER: ccache
 jobs:
   # clang for Linux, which compiles the rest
   host:
@@ -49,16 +43,10 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            clang lld cmake ninja-build ccache 9base
-      - uses: actions/cache@v6
-        with:
-          path: ccache
-          key: plan9-host-${{ github.sha }}
-          restore-keys: plan9-host-
+            clang lld cmake ninja-build 9base
       - name: build
         run: |
           llvm-project/plan9/build-host.sh host
-          ccache -s
           mkdir -p pack/bin pack/lib
           cd host/bin
           cp -a clang clang++ clang-[0-9]* lld ld.lld llvm-ar llvm-ranlib llvm-nm \
@@ -84,11 +72,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: host
-      - uses: actions/cache@v6
-        with:
-          path: ccache
-          key: plan9-package-${{ github.sha }}
-          restore-keys: plan9-package-
       # the tree to build with is the one the test runs on
       - name: 9front
         run: |
@@ -109,7 +92,6 @@ jobs:
           ln -s /usr/lib/plan9/bin/mk /usr/lib/plan9/bin/rc p9/
           PATH=$PWD/p9:$PATH cxx9=$PWD/cxx9 \
             llvm-project/plan9/package.sh 9 host/bin build
-          ccache -s
       - uses: actions/upload-artifact@v7
         with:
           name: package

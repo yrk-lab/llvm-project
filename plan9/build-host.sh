@@ -4,9 +4,7 @@
 #
 #	plan9/build-host.sh builddir
 #
-# The programs are in builddir/bin.  With ccache on the path,
-# CMAKE_C_COMPILER_LAUNCHER=ccache and CMAKE_CXX_COMPILER_LAUNCHER=ccache
-# in the environment make later builds short.
+# The programs are in builddir/bin.
 set -e
 build=$1
 src=$(cd "$(dirname "$0")/.." && pwd)
