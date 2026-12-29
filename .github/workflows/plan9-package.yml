@@ -103,9 +103,11 @@ jobs:
           git checkout -q FETCH_HEAD
       - name: package
         run: |
-          mkdir -p host
+          mkdir -p host p9
           tar xf host.tar -C host
-          PATH=$PATH:/usr/lib/plan9/bin cxx9=$PWD/cxx9 \
+          # only these two: 9base's other programs are not GNU's
+          ln -s /usr/lib/plan9/bin/mk /usr/lib/plan9/bin/rc p9/
+          PATH=$PWD/p9:$PATH cxx9=$PWD/cxx9 \
             llvm-project/plan9/package.sh 9 host/bin build
           ccache -s
       - uses: actions/upload-artifact@v7

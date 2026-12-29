@@ -33,8 +33,9 @@ echo '== C and C++ over APE'
 for(i in hello rt posix){
 	clang $posix -O2 -o $i $src/$i.c && ./$i || bad $i
 }
+# the library for this has no exceptions
 for(i in cxx fs wide){
-	clang++ $posix '-std=c++20' -O2 -o $i $src/$i.cc && ./$i || bad $i
+	clang++ $posix -fno-exceptions '-std=c++20' -O2 -o $i $src/$i.cc && ./$i || bad $i
 }
 
 echo '== mixed with 6c'

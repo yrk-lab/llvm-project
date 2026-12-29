@@ -38,6 +38,9 @@ The default: programs in standard C and C++ for the POSIX environment
 on libraries that
 .I clang
 compiled.
+C++ needs
+.B -fno-exceptions
+here.
 .TP
 .B x86_64-unknown-plan9-kencc
 Plan 9 C, and C++, for amd64.
