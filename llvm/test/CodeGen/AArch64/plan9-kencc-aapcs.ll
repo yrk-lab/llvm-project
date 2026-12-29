@@ -58,3 +58,27 @@ define i64 @stackarg(i64 %a) {
   %r = call arm_aapcscc i64 @many(i64 %a, i64 2, i64 3, i64 4, i64 5, i64 6, i64 7, i64 8, i64 9)
   ret i64 %r
 }
+
+; An address is an offset from X28 once 7l has seen it: nothing moves it above
+; where X28 is set, or below where it is restored.
+@table = external global [64 x i64]
+
+; CHECK-LABEL: data:
+; CHECK-NOT: table
+; CHECK: str x28, [sp, #[[#C:]]]
+; CHECK-NOT: table
+; CHECK: adr x28, setSB
+; CHECK: adr x{{[0-9]+}}, table
+; CHECK: bl kencc
+; CHECK: adr x{{[0-9]+}}, table
+; CHECK: ldr x28, [sp, #[[#C]]]
+; CHECK-NOT: adr
+; CHECK: ret
+define arm_aapcscc i64 @data(i64 %a, i64 %b) {
+  %p = getelementptr [64 x i64], ptr @table, i64 0, i64 %a
+  %v = load i64, ptr %p
+  %r = call i64 @kencc(i64 %v, i64 %b)
+  %w = load i64, ptr @table
+  %s = add i64 %r, %w
+  ret i64 %s
+}
