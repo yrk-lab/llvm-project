@@ -96,6 +96,10 @@ public:
 
   bool isMultiversionedFunction(const Function &F) const override;
 
+  // For 7l no call is a tail call (AArch64ISelLowering.cpp), so a
+  // coroutine's transfer to another is an ordinary call
+  bool supportsTailCalls() const override { return !ST->isTargetKenCC(); }
+
   /// \name Scalar TTI Implementations
   /// @{
 

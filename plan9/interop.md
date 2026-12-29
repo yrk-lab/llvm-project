@@ -153,6 +153,32 @@ What clang avoids:
   function's own then, so callers save it around calls.
 
 
+## Code called from assembly or a JIT
+
+Such code usually follows the processor's own convention: System V's on
+amd64, AAPCS on arm64.  A function for it to call, or a pointer to it, is
+declared `__attribute__((sysv_abi))` on amd64 and
+`__attribute__((pcs("aapcs")))` on arm64.  The function takes its
+arguments in that convention's registers and keeps the registers that
+the convention preserves, which 6c's and 7c's functions don't.
+
+On arm64 one of those is R28, from which 7c's code finds its data.  The
+caller may have anything there, so the function saves it and sets it to
+setSB before it does anything else.  va_start isn't supported in one.
+Two more things follow for a program with a JIT:
+
+- A note may come while R28 holds something else, and libc's note
+  handlers are 7c's code.  cxx9 (clang/notearm64.c) has a notify that
+  sets R28 first.
+- User code may not clean the caches, and memory is not executable
+  until segflush has been called on it.  Call it after writing code.
+
+Assembly in a C file may have global names inside one section, as an
+interpreter has: elf2obj makes a TEXT of each, and nothing is put between
+them.  On arm64 it may take an address with ADR, and jump to another
+function with B, which goes by way of R16.
+
+
 ## Where it is in LLVM
 
 The triples x86_64-unknown-plan9-kencc and aarch64-unknown-plan9-kencc

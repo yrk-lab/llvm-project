@@ -1270,6 +1270,58 @@ StackOffset AArch64FrameLowering::getKenCCFrameIndexReference(
   return StackOffset::getFixed(Offset);
 }
 
+/// Save or restore the registers that a function which follows AAPCS keeps for
+/// its caller; 7c's have none.  The caller, a JIT say, may have anything in the
+/// one that 7c's code takes the static base from, so set it once it is saved.
+/// SP is where the frame begins here, before it is aligned further, and the
+/// saved registers are at the frame's top, so nothing else is in the way.
+void AArch64FrameLowering::emitKenCCCalleeSaves(MachineFunction &MF,
+                                                MachineBasicBlock &MBB,
+                                                MachineBasicBlock::iterator I,
+                                                bool Restore) const {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  const AArch64InstrInfo *TII =
+      MF.getSubtarget<AArch64Subtarget>().getInstrInfo();
+  ArrayRef<CalleeSavedInfo> CSI = MFI.getCalleeSavedInfo();
+  if (CSI.empty())
+    return;
+  DebugLoc DL;
+  auto Flag = Restore ? MachineInstr::FrameDestroy : MachineInstr::FrameSetup;
+
+  // An offset has to fit in the instructions.  X16 is free here.
+  Register Base = AArch64::SP;
+  int64_t Bias = getKenCCFrameSize(MF);
+  int64_t Low = INT64_MAX;
+  for (const CalleeSavedInfo &CS : CSI)
+    Low = std::min(Low, MFI.getObjectOffset(CS.getFrameIdx()));
+  if (Bias >= 4096 * 8) {
+    emitFrameOffset(MBB, I, DL, AArch64::X16, AArch64::SP,
+                    StackOffset::getFixed(Bias + Low), TII, Flag);
+    Base = AArch64::X16;
+    Bias = -Low;
+  }
+
+  bool SetSB = false;
+  for (const CalleeSavedInfo &CS : CSI) {
+    MCRegister Reg = CS.getReg();
+    bool FPR = AArch64::FPR64RegClass.contains(Reg);
+    int64_t Offset = Bias + MFI.getObjectOffset(CS.getFrameIdx());
+    assert(Offset >= 0 && Offset % 8 == 0 && "misplaced callee save");
+    unsigned Opc = Restore ? (FPR ? AArch64::LDRDui : AArch64::LDRXui)
+                           : (FPR ? AArch64::STRDui : AArch64::STRXui);
+    BuildMI(MBB, I, DL, TII->get(Opc))
+        .addReg(Reg, getDefRegState(Restore))
+        .addReg(Base)
+        .addImm(Offset / 8)
+        .setMIFlag(Flag);
+    SetSB |= Reg == AArch64::X28;
+  }
+  if (SetSB && !Restore)
+    BuildMI(MBB, I, DL, TII->get(AArch64::ADR), AArch64::X28)
+        .addExternalSymbol("setSB")
+        .setMIFlag(Flag);
+}
+
 /// Make the frame as 7l does, so that elf2obj can leave it to 7l and Plan 9's
 /// debuggers can read the stack: the link register is at SP, and as much of
 /// the frame as fits is allocated by the instruction that stores it.  The
@@ -1296,6 +1348,7 @@ void AArch64FrameLowering::emitKenCCPrologue(MachineFunction &MF,
         .addReg(AArch64::SP)
         .addImm(-Save)
         .setMIFlag(MachineInstr::FrameSetup);
+  emitKenCCCalleeSaves(MF, MBB, I, /*Restore=*/false);
   if (!hasFP(MF))
     return;
 
@@ -1334,6 +1387,7 @@ void AArch64FrameLowering::emitKenCCEpilogue(MachineFunction &MF,
     emitFrameOffset(MBB, I, DL, AArch64::SP, AArch64::FP,
                     StackOffset::getFixed(-Size), TII,
                     MachineInstr::FrameDestroy);
+  emitKenCCCalleeSaves(MF, MBB, I, /*Restore=*/true);
   if (Save)
     BuildMI(MBB, I, DL, TII->get(AArch64::LDRXpost), AArch64::SP)
         .addReg(AArch64::LR, RegState::Define)
@@ -1390,6 +1444,11 @@ void AArch64FrameLowering::spillFPBP(MachineFunction &MF) const {
         continue;
       if (!Setup)
         report_fatal_error("call without a call frame in " + MF.getName());
+      // A function that follows AAPCS preserves both.
+      if (!MI.modifiesRegister(AArch64::FP, RegInfo)) {
+        Setup = nullptr;
+        continue;
+      }
       MachineBasicBlock::iterator Destroy = I;
       while (Destroy != MBB.end() &&
              Destroy->getOpcode() != TII->getCallFrameDestroyOpcode())
@@ -2186,6 +2245,9 @@ bool AArch64FrameLowering::spillCalleeSavedRegisters(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
     ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
   MachineFunction &MF = *MBB.getParent();
+  // emitKenCCCalleeSaves does it.
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return true;
   const AArch64Subtarget &Subtarget = MF.getSubtarget<AArch64Subtarget>();
   auto &TLI = *Subtarget.getTargetLowering();
   const AArch64InstrInfo &TII = *Subtarget.getInstrInfo();
@@ -2405,6 +2467,9 @@ bool AArch64FrameLowering::restoreCalleeSavedRegisters(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
     MutableArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
   MachineFunction &MF = *MBB.getParent();
+  // emitKenCCCalleeSaves does it.
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return true;
   const AArch64InstrInfo &TII =
       *MF.getSubtarget<AArch64Subtarget>().getInstrInfo();
   DebugLoc DL;
@@ -2739,9 +2804,27 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
   const AArch64Subtarget &Subtarget = MF.getSubtarget<AArch64Subtarget>();
 
   TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
-  if (Subtarget.isTargetKenCC())
-    return;
   const AArch64RegisterInfo *RegInfo = Subtarget.getRegisterInfo();
+  if (Subtarget.isTargetKenCC()) {
+    if (MF.getFunction().getCallingConv() != CallingConv::ARM_AAPCS ||
+        MF.getFunction().hasFnAttribute(Attribute::Naked))
+      return;
+    // The prologue saves the link register and sets the frame pointers.  It
+    // sets the static base too, for calls and for 7l's MOV $sym+off(SB), which
+    // ADR becomes.
+    SavedRegs.reset(AArch64::LR);
+    if (hasFP(MF))
+      SavedRegs.set(AArch64::FP);
+    if (RegInfo->hasBasePointer(MF))
+      SavedRegs.set(RegInfo->getBaseRegister());
+    bool NeedsSB = MF.getFrameInfo().hasCalls();
+    for (const MachineBasicBlock &MBB : MF)
+      for (const MachineInstr &MI : MBB)
+        NeedsSB |= MI.getOpcode() == AArch64::ADR;
+    if (NeedsSB)
+      SavedRegs.set(AArch64::X28);
+    return;
+  }
   AArch64FunctionInfo *AFI = MF.getInfo<AArch64FunctionInfo>();
   unsigned UnspilledCSGPR = AArch64::NoRegister;
   unsigned UnspilledCSGPRPaired = AArch64::NoRegister;
@@ -3012,6 +3095,8 @@ void AArch64FrameLowering::determineCalleeSaves(MachineFunction &MF,
 bool AArch64FrameLowering::assignCalleeSavedSpillSlots(
     MachineFunction &MF, const TargetRegisterInfo *RegInfo,
     std::vector<CalleeSavedInfo> &CSI) const {
+  if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
+    return false;
   bool IsWindows = isTargetWindows(MF);
   unsigned StackHazardSize = getStackHazardSize(MF);
   // To match the canonical windows frame layout, reverse the list of

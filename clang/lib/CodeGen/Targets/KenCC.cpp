@@ -23,18 +23,20 @@ namespace {
 /// The backend picks the registers and slots.  They have no C++, whose classes
 /// with a copy constructor or destructor stay where they are and are passed
 /// by address.  On amd64 a function declared sysv_abi follows the System V
-/// convention instead, for code that is called from assembly or from a JIT.
+/// convention instead, and on arm64 one declared pcs("aapcs") ARM's, for code
+/// that is called from assembly or from a JIT.
 class KenCCABIInfo : public ABIInfo {
-  std::unique_ptr<TargetCodeGenInfo> SysV;
+  std::unique_ptr<TargetCodeGenInfo> Std;
 
 public:
   KenCCABIInfo(CodeGen::CodeGenTypes &CGT,
-               std::unique_ptr<TargetCodeGenInfo> SysV)
-      : ABIInfo(CGT), SysV(std::move(SysV)) {}
+               std::unique_ptr<TargetCodeGenInfo> Std)
+      : ABIInfo(CGT), Std(std::move(Std)) {}
 
   void computeInfo(CGFunctionInfo &FI) const override {
-    if (SysV && FI.getCallingConvention() == llvm::CallingConv::X86_64_SysV)
-      return SysV->getABIInfo().computeInfo(FI);
+    if (Std && (FI.getCallingConvention() == llvm::CallingConv::X86_64_SysV ||
+                FI.getCallingConvention() == llvm::CallingConv::ARM_AAPCS))
+      return Std->getABIInfo().computeInfo(FI);
     if (!getCXXABI().classifyReturnType(FI))
       FI.getReturnInfo() = classifyReturn(FI.getReturnType());
     for (auto &I : FI.arguments())
@@ -79,17 +81,19 @@ private:
 class KenCCTargetCodeGenInfo : public TargetCodeGenInfo {
 public:
   KenCCTargetCodeGenInfo(CodeGen::CodeGenTypes &CGT,
-                         std::unique_ptr<TargetCodeGenInfo> SysV)
+                         std::unique_ptr<TargetCodeGenInfo> Std)
       : TargetCodeGenInfo(
-            std::make_unique<KenCCABIInfo>(CGT, std::move(SysV))) {}
+            std::make_unique<KenCCABIInfo>(CGT, std::move(Std))) {}
 };
 } // namespace
 
 std::unique_ptr<TargetCodeGenInfo>
 CodeGen::createKenCCTargetCodeGenInfo(CodeGenModule &CGM) {
-  std::unique_ptr<TargetCodeGenInfo> SysV;
+  std::unique_ptr<TargetCodeGenInfo> Std;
   if (CGM.getTriple().getArch() == llvm::Triple::x86_64)
-    SysV = createX86_64TargetCodeGenInfo(CGM, X86AVXABILevel::None);
+    Std = createX86_64TargetCodeGenInfo(CGM, X86AVXABILevel::None);
+  else if (CGM.getTriple().getArch() == llvm::Triple::aarch64)
+    Std = createAArch64TargetCodeGenInfo(CGM, AArch64ABIKind::AAPCS);
   return std::make_unique<KenCCTargetCodeGenInfo>(CGM.getTypes(),
-                                                  std::move(SysV));
+                                                  std::move(Std));
 }

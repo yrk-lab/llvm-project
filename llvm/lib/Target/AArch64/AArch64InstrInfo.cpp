@@ -1597,6 +1597,11 @@ bool AArch64InstrInfo::isSchedulingBoundary(const MachineInstr &MI,
   if (hasBTISemantics(MI))
     return true;
 
+  // The linker makes ADR an offset from X28 (setSB), which the instruction
+  // doesn't say. It stays between where X28 is set and where it is restored.
+  if (Subtarget.isTargetKenCC() && MI.modifiesRegister(AArch64::X28, &RI))
+    return true;
+
   switch (MI.getOpcode()) {
   case AArch64::HINT:
     // CSDB hints are scheduling barriers.

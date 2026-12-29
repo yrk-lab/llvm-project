@@ -4,13 +4,9 @@
 // RUN: %clang_cc1 -triple x86_64-unknown-plan9-kencc -fms-layout-compatibility=microsoft -std=c++17 -fsyntax-only -verify %s
 // RUN: %clang_cc1 -triple aarch64-unknown-plan9-kencc -fms-layout-compatibility=microsoft -std=c++17 -fsyntax-only -verify %s
 
-// In C++ only extern "C" structs have 6c's layout, which rounds every size up
-// to 8 bytes; libc++'s string relies on the usual one.
-extern "C" {
-struct CSmall { char c; };
-struct COuter { char c; struct { char d; } in; };
-struct CBits { unsigned a : 3; };
-}
+// Only the structs of a header with #pragma lib or #pragma src have 6c's
+// layout, which rounds every size up to 8 bytes: Plan 9's own libraries'.
+#include "Inputs/plan9-kencc-layout.h"
 struct Small { char c; };
 struct Outer { char c; struct { char d; } in; };
 struct Bits { unsigned char a : 1, b : 7; };

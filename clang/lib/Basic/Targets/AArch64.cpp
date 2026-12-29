@@ -1485,6 +1485,8 @@ AArch64TargetInfo::checkCallingConvention(CallingConv CC) const {
   case CC_AArch64SVEPCS:
   case CC_Win64:
     return CCCR_OK;
+  case CC_AAPCS: // the default is 7c's convention there
+    return getTriple().isPlan9KenCC() ? CCCR_OK : CCCR_Warning;
   default:
     return CCCR_Warning;
   }

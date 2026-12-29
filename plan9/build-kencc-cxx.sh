@@ -70,7 +70,7 @@ list() {
 for f in $(list CXXRT) tm9front; do
 	$cc -Wno-c23-extensions -c "$cxx9/rt/$f.c" -o "$build/rt/$f.$O"
 done
-for f in $(list CXXCLANG) callmain; do
+for f in $(list CXXCLANG) $(list "CXXCLANG$objtype") callmain; do
 	$cc -Wno-c23-extensions -I "$cxx9/rt" -I "$root/sys/src/libthread" \
 		-c "$cxx9/clang/$f.c" -o "$build/clang/$f.$O"
 done

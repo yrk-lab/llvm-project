@@ -14,7 +14,7 @@ struct Not {
   char c;
 };
 
-static_assert(sizeof(Buf) == 16 && __builtin_offsetof(Buf, c) == 8);
+static_assert(sizeof(Buf) == 8 && __builtin_offsetof(Buf, c) == 4);
 static_assert(sizeof(Not) == 1);
 int a(Buf *p) { return get(p) + p->n; }
 int b(Named *p) { return get(p); } // expected-error {{no matching function for call to 'get'}}
