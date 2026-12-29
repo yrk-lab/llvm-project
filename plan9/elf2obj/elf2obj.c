@@ -75,6 +75,9 @@ enum {
 	R_AARCH64_ABS64 = 257,
 	R_AARCH64_ABS32 = 258,
 	R_AARCH64_ADR_PREL_LO21 = 274,
+	R_AARCH64_TSTBR14 = 279,
+	R_AARCH64_CONDBR19 = 280,
+	R_AARCH64_JUMP26 = 282,
 	R_AARCH64_CALL26 = 283,
 
 	/* from 6.out.h and 7.out.h: the formats, so these do not change */
@@ -243,7 +246,7 @@ struct Addr {
 };
 
 struct Far {
-	u64	pc;		/* of the ADR */
+	u64	pc;		/* of the ADR or B */
 	Name	*sym;
 	s64	off;
 	int	word;		/* the number of its address */
@@ -674,7 +677,7 @@ names(void)
 				/* the global name wins; uses go by section */
 				s->sym = mkname(y->name, 0);
 				s->weak = y->bind == STB_WEAK;
-			}else if(!arm64 && (s->flags & SHF_EXECINSTR) != 0
+			}else if((s->flags & SHF_EXECINSTR) != 0
 			&& y->value > 0 && y->value <= s->size)
 				addcut(s, y);
 			else
@@ -1100,7 +1103,8 @@ flushpool(void)
 /*
  * The addresses of a function too big for 7l's pool: each ADR has become a
  * jump to one of these after the function's end, which loads the address
- * from the words after them all and goes back.
+ * from the words after them all and goes back.  A jump to a name elsewhere
+ * goes on to it, by way of R16, which is for that.
  *
  * 7l takes a data address in a WORD unless it can make it from R28 with an
  * ADD, so BIAS puts it out of an ADD's reach.
@@ -1108,7 +1112,7 @@ flushpool(void)
 static void
 faraddrs(Far *f, int n, u64 pc, uchar *code)
 {
-	int i, j, nw;
+	int i, j, nw, jump;
 	u64 lit;
 	u32 rd;
 
@@ -1121,7 +1125,8 @@ faraddrs(Far *f, int n, u64 pc, uchar *code)
 	}
 	lit = pc + (u64)n*16;
 	for(i = 0; i < n; i++){
-		rd = code[f[i].pc] & 31;
+		jump = code[f[i].pc+3]>>2 == 5;		/* B */
+		rd = jump ? 16 : code[f[i].pc] & 31;
 		prog(AWORD, none(), con((int)(0x98000000	/* LDRSW */
 			| ((lit + 4*(u64)f[i].word - pc)/4 & 0x7ffff)<<5 | rd)));
 		pc += 4;
@@ -1130,8 +1135,11 @@ faraddrs(Far *f, int n, u64 pc, uchar *code)
 				| (BIAS/2>>12)<<10 | rd<<5 | rd)));
 			pc += 4;
 		}
-		prog(AWORD, none(), con(0x14000000	/* B */
-			| ((f[i].pc+4 - pc)/4 & 0x3ffffff)));
+		if(jump)
+			prog(AWORD, none(), con((int)(0xd61f0000 | rd<<5)));
+		else
+			prog(AWORD, none(), con(0x14000000	/* B */
+				| ((f[i].pc+4 - pc)/4 & 0x3ffffff)));
 		pc += 4;
 	}
 	nw = 0;
@@ -1142,6 +1150,57 @@ faraddrs(Far *f, int n, u64 pc, uchar *code)
 		}
 }
 
+/*
+ * A branch or ADR to a name in its own section, which clang leaves to the
+ * linker if the name is global: finish it here.
+ */
+static int
+within(Sect *s, Rel *r, u32 *w)
+{
+	Sym *y;
+	s64 d;
+	int bits, shift;
+
+	y = &syms[r->sym];
+	if(y->shndx == 0 || y->shndx >= (u32)nsect || &sects[y->shndx] != s)
+		return 0;
+	d = y->value + r->add - r->off;
+	switch(r->type){
+	case R_AARCH64_JUMP26:
+	case R_AARCH64_CALL26:
+		bits = 26;
+		shift = 0;
+		break;
+	case R_AARCH64_CONDBR19:
+		bits = 19;
+		shift = 5;
+		break;
+	case R_AARCH64_TSTBR14:
+		bits = 14;
+		shift = 5;
+		break;
+	case R_AARCH64_ADR_PREL_LO21:
+		if(d < -(1<<20) || d >= 1<<20)
+			return 0;
+		*w |= (d & 3)<<29 | (d>>2 & 0x7ffff)<<5;
+		return 1;
+	default:
+		return 0;
+	}
+	if(d%4 != 0 || d/4 < -(1<<(bits-1)) || d/4 >= 1<<(bits-1)){
+		error(s->sym->name, "a branch too far");
+		return 1;
+	}
+	*w |= (u32)(d/4 & ((1<<bits)-1)) << shift;
+	return 1;
+}
+
+/*
+ * A section with names inside, as the assembly of an interpreter has, goes
+ * out as one TEXT for each name, in order: 7l lays them out one after the
+ * other, so the code between them stays as it is.  It makes no frame, and
+ * its addresses go after its end: 7l's pool must not come between.
+ */
 static void
 text7(Sect *s)
 {
@@ -1152,7 +1211,7 @@ text7(Sect *s)
 	u32 w, ins[2];
 	Rel *r, *e;
 	Name *n;
-	int len, leaf, flags, nfar;
+	int len, leaf, flags, nfar, cut;
 	Far *far;
 
 	flags = NOPROF | (s->weak ? DUPOK : 0);
@@ -1162,12 +1221,15 @@ text7(Sect *s)
 	}
 	far = NULL;
 	nfar = 0;
-	if(s->size + 8*(u64)s->nrel > POOLMAX){
+	e = s->rel + s->nrel;
+	for(r = s->rel; r < e && r->type != R_AARCH64_JUMP26; r++)
+		;
+	if(s->size + 8*(u64)s->nrel > POOLMAX || s->ncut > 0 || r < e){
 		if(s->size + 20*(u64)s->nrel > 1<<27){	/* a B's reach */
 			error(s->sym->name, "too big");
 			return;
 		}
-		far = emalloc(s->nrel * sizeof *far);
+		far = emalloc((s->nrel+1) * sizeof *far);
 	}
 	pool += s->size + 8*(u64)s->nrel;
 	if(pool > POOLMAX){
@@ -1192,7 +1254,9 @@ text7(Sect *s)
 	 * debuggers.  -4 is 7l's way to say that a function takes care of
 	 * itself.
 	 */
-	frame = findframe(p, s->size, leaf);
+	frame = s->ncut > 0 ? 0 : findframe(p, s->size, leaf);
+	qsort(s->cut, s->ncut, sizeof *s->cut, cutcmp);
+	cut = 0;
 	setline(s, 0);
 	prog(ATEXT, mem(s->sym, 0, flags), con(frame != 0 ? (s64)frame-8 : -4));
 	pc = frame != 0 ? frame7(frame, leaf, 0, ins) : 0;
@@ -1214,8 +1278,16 @@ text7(Sect *s)
 	e = r + s->nrel;
 	for(; pc < end; pc += 4){
 		setline(s, pc);
+		for(; cut < s->ncut && s->cut[cut].off <= pc; cut++){
+			if(s->cut[cut].off != pc)
+				error(s->cut[cut].sym->name, "not aligned");
+			prog(ATEXT, mem(s->cut[cut].sym, 0, NOPROF), con(-4));
+		}
 		w = get(s->off+pc, 4);
-		if(r < e && r->off == pc){
+		if(r < e && r->off == pc && s->ncut > 0 && within(s, r, &w)){
+			prog(AWORD, none(), con((int)w));
+			r++;
+		}else if(r < e && r->off == pc){
 			n = target(r, &off, s->sym->name);
 			if(n == NULL){
 				error(s->sym->name, "relocation against nothing");
@@ -1223,7 +1295,8 @@ text7(Sect *s)
 			}
 			if(r->type == R_AARCH64_CALL26 && off == 0)
 				prog(ABL, none(), mem(n, 0, 0));
-			else if(r->type == R_AARCH64_ADR_PREL_LO21 && far != NULL){
+			else if((r->type == R_AARCH64_ADR_PREL_LO21
+			|| r->type == R_AARCH64_JUMP26) && far != NULL){
 				far[nfar].pc = pc;
 				far[nfar].sym = n;
 				far[nfar].off = off;
@@ -1244,6 +1317,8 @@ text7(Sect *s)
 	}
 	if(r < e)
 		error(s->sym->name, "bad relocation");
+	for(; cut < s->ncut; cut++)
+		prog(ATEXT, mem(s->cut[cut].sym, 0, NOPROF), con(-4));
 	if(nfar > 0)
 		faraddrs(far, nfar, s->size, p);
 	free(far);
