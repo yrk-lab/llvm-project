@@ -21,7 +21,8 @@ C=$CC --target=$ARCH-unknown-plan9-kencc -O2 -c
 INT128=udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
 	floatuntidf floatuntisf fixdfti fixunsdfti fixsfti fixunssfti
 <$CXX9/files.mk
-OBJ=${CXXRT:%=obj/$objtype/%.$O} obj/$objtype/tm$SYS.$O ${CXXCLANG:%=obj/$objtype/clang/%.$O} ${INT128:%=obj/$objtype/%.$O} obj/$objtype/emutls.$O
+CXXCLANGO=`{if(~ $objtype arm64) echo $CXXCLANGarm64}
+OBJ=${CXXRT:%=obj/$objtype/%.$O} obj/$objtype/tm$SYS.$O ${CXXCLANG:%=obj/$objtype/clang/%.$O} ${CXXCLANGO:%=obj/$objtype/clang/%.$O} ${INT128:%=obj/$objtype/%.$O} obj/$objtype/emutls.$O
 
 install:V: headers
 	mk $MKFLAGS libcxx

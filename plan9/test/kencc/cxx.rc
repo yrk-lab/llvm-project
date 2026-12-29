@@ -52,8 +52,9 @@ for(o in O0 O2){
 	c++l -o $O.t libthread.$o.$O && ./$O.t arg >out || fail libthread
 	cat out
 	grep -s '^destroyed$' out || fail libthread destructors
+	# exit with other processes running ends at once, without destructors
 	./$O.t exit >out; st=`{echo $status | sed 's/.*: //'}
-	echo destroyed >want
+	>want
 	result libthread 3 want
 	if(./$O.t throw >out >[2=1])
 		fail libthread throw
@@ -74,6 +75,12 @@ for(o in O0 O2){
 		arg=draw
 	c++l -o $O.t mix.$o.$O mixc.$O && ./$O.t $arg || fail mix
 }
+if(~ $objtype arm64)
+	for(o in O0 O2){
+		if(! ~ $1 -n)
+			clang '--target='^$target^-unknown-plan9-kencc -$o -c -o aapcs.$o.$O aapcs.c || exit compile
+		$O^l -o $O.t aapcs.$o.$O && ./$O.t || fail aapcs
+	}
 c++l -o $O.t plain.$O
 ./$O.t arg >out; st=`{echo $status | sed 's/.*: //'}
 echo 2 arg >want
