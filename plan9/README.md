@@ -108,6 +108,8 @@ scanf convert the format and use the byte functions.
     tools/         the scripts that make native/
     mkfile         builds and installs all of it on Plan 9
     lib/           linker scripts, one per architecture
+    man/           clang(1)
+    release        the package's release
     ape/           APE for clang:
       mkfile         builds libap.a from 9front's /sys/src/ape/lib/ap
       include/       APE's headers (/sys/include/ape), adjusted
@@ -137,6 +139,24 @@ build directory of a.out files.
 clang's own headers go in /$objtype/lib/clang/<major version> (the
 build directory's lib/clang/<version>/include): on Plan 9 clang runs
 as /bin/clang, a union, so it is configured with that absolute path.
+
+### The package
+
+plan9/build-host.sh builds the compiler for Linux and plan9/package.sh
+all the rest, into one file laid out from /:
+
+    plan9/build-host.sh host
+    cxx9=$HOME/cxx9 plan9/package.sh $root host/bin build
+
+GitHub does both for each change of this branch
+(.github/workflows/plan9-package.yml) and runs test/package.rc with the
+result on 9front.  Every change to plan9/release, such as 23.1.7-1 to
+23.1.7-2, publishes the package as a release of that name.  The release
+has a file named source, for dist/replica/index/clang in 9front: the
+package's address and SHA-256.
+
+There is one package, for amd64, as clang runs only there.  It has the
+libraries for arm64 programs too.
 
 ### On Plan 9
 

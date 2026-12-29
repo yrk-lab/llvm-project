@@ -1,0 +1,59 @@
+#!/bin/rc
+# Test the package (package.sh) on 9front amd64: put it behind the
+# system's directories, and compile, link and run programs with it.
+#
+#	package.rc package.tgz [this directory]
+#
+# As p9vm runs it, the names come from the environment: pkg and src.
+rfork en
+if(! ~ $#1 0)
+	pkg=$1
+if(~ $#2 1)
+	src=$2
+if(~ $#src 0)
+	src=`{pwd}
+t=/tmp/clangpkg.$pid
+fail=()
+fn bad { echo FAIL $*; fail=($fail $1) }
+mkdir -p $t/root $t/w || exit tmp
+@{cd $t/root && gunzip <$pkg | tar x} || exit unpack
+# as dist(1) binds them; the arm64 directories may not be there
+for(i in amd64/bin rc/bin)
+	bind -a $t/root/$i /bin
+for(i in sys/include amd64/include amd64/lib arm64/include arm64/lib)
+	if(test -d /$i)
+		bind -a $t/root/$i /$i || exit bind
+
+cd $t/w
+clang --version || bad version
+posix=(-D_POSIX_SOURCE -D_PLAN9_SOURCE -D_BSD_EXTENSION -D_SUSV2_SOURCE \
+	-D_C99_SNPRINTF_EXTENSION -D_LIMITS_EXTENSION -D_RESEARCH_SOURCE)
+
+echo '== C and C++ over APE'
+for(i in hello rt posix){
+	clang $posix -O2 -o $i $src/$i.c && ./$i || bad $i
+}
+# the library for this has no exceptions
+for(i in cxx fs wide){
+	clang++ $posix -fno-exceptions '-std=c++20' -O2 -o $i $src/$i.cc && ./$i || bad $i
+}
+
+echo '== mixed with 6c'
+mkdir kencc && cp $src/kencc/* kencc && cd kencc || exit cp
+rc cxx.rc || bad kencc
+
+echo '== arm64'
+arm=(clang++ '--target=aarch64-unknown-plan9-kencc' '-std=c++20' -Wno-writable-strings)
+for(i in init compat except)
+	$arm -O2 -c -o $i.7 $i.cc || bad arm64 $i
+if(test -f /arm64/lib/libc.a)
+	@{objtype=arm64; c++l -o 7.init init.7 && file 7.init} || bad arm64 link
+
+cd /
+rm -rf $t
+if(~ $#fail 0){
+	echo the package works
+	exit ''
+}
+echo failed: $fail
+exit failed
