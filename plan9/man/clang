@@ -1,0 +1,134 @@
+.TH CLANG 1
+.SH NAME
+clang, clang++, c++l, llvm-ar \- C and C++ compiler
+.SH SYNOPSIS
+.B clang
+[
+.I option ...
+]
+.I file ...
+.PP
+.B clang++
+[
+.I option ...
+]
+.I file ...
+.PP
+.B c++l
+[
+.B -o
+.I out
+]
+.I file ...
+.PP
+.B llvm-ar
+.I key
+.I archive
+.I file ...
+.SH DESCRIPTION
+.I Clang
+compiles C and C++ on amd64, for amd64 and arm64.
+It makes programs in one of two ways, chosen by
+.BR --target .
+.TF aarch64-unknown-plan9-kencc
+.TP
+.B x86_64-unknown-plan9
+The default: programs in standard C and C++ for the POSIX environment
+.RI ( ape (1)),
+on libraries that
+.I clang
+compiled.
+.TP
+.B x86_64-unknown-plan9-kencc
+Plan 9 C, and C++, for amd64.
+.TP
+.B aarch64-unknown-plan9-kencc
+The same for arm64.
+.PD
+.PP
+In the
+.B -kencc
+ways
+.B -c
+writes an object file as
+.I 6c
+or
+.I 7c
+does (see
+.IR 2c (1)),
+to be linked by
+.I 6l
+or
+.I 7l
+with their objects and the system's libraries.
+The arm64 libraries of the system have to be there to link for arm64.
+.PP
+.I Clang++
+is
+.I clang
+for C++, with the C++ library when it links.
+.I C++l
+links C++ objects made in a
+.B -kencc
+way, for
+.BR $objtype ,
+and takes the linker's options.
+.I Llvm-ar
+makes archives of either kind of object;
+the system's
+.I ar
+refuses those of C++ in which two members have the same inline function.
+.SH EXAMPLES
+A program for the POSIX environment:
+.IP
+.EX
+clang -O2 -o hello hello.c
+.EE
+.PP
+A C++ program that uses the system's libraries:
+.IP
+.EX
+clang++ '--target=x86_64-unknown-plan9-kencc' -c a.cc
+6c b.c
+c++l -o prog a.6 b.6
+.EE
+.PP
+In a mkfile only
+.B CC
+changes:
+.IP
+.EX
+mk 'CC=clang --target=x86_64-unknown-plan9-kencc -c -O2'
+.EE
+.SH FILES
+.TF /sys/include/clang
+.TP
+.B /sys/include/clang
+C and C++ headers
+.TP
+.B /$objtype/include/clang
+.TP
+.B /$objtype/lib/clang
+libraries, and the license
+.PD
+.SH SOURCE
+.B https://github.com/yrk-lab/llvm-project
+.br
+branch
+.BR plan9 ,
+directory
+.B plan9
+.SH SEE ALSO
+.IR 2c (1),
+.IR 2l (1),
+.IR ape (1)
+.br
+.B https://clang.llvm.org/docs
+.SH BUGS
+.I Clang
+itself runs on amd64 only.
+.PP
+.I Acid
+knows the names of functions and global variables, but not those of
+parameters and local variables; in programs of the default way it cannot
+show source lines or walk the stack.

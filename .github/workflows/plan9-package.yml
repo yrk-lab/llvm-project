@@ -1,0 +1,172 @@
+# clang for Plan 9: cross build it, make its package (plan9/package.sh)
+# and test that on 9front, for each change of the branch plan9 or a pull
+# request to it.  On the branch, when plan9/release names a release that
+# is not there yet, publish the package as that release, with the lines
+# for its entry in 9front's catalogue, dist(1).
+name: plan9 package
+on:
+  push:
+    branches: [plan9]
+  pull_request:
+    branches: [plan9]
+permissions:
+  contents: read
+concurrency:
+  group: plan9-package-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CCACHE_DIR: ${{ github.workspace }}/ccache
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 2G
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+jobs:
+  # clang for Linux, which compiles the rest
+  host:
+    if: github.repository == 'yrk-lab/llvm-project'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - &checkout
+        uses: actions/checkout@v7
+        with:
+          path: llvm-project
+          sparse-checkout: |
+            clang
+            cmake
+            compiler-rt/lib/builtins
+            libc
+            libcxx
+            libcxxabi
+            libunwind
+            lld
+            llvm
+            plan9
+            runtimes
+            third-party
+      - &tools
+        name: tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            clang lld cmake ninja-build ccache 9base
+      - uses: actions/cache@v6
+        with:
+          path: ccache
+          key: plan9-host-${{ github.sha }}
+          restore-keys: plan9-host-
+      - name: build
+        run: |
+          llvm-project/plan9/build-host.sh host
+          ccache -s
+          mkdir -p pack/bin pack/lib
+          cd host/bin
+          cp -a clang clang++ clang-[0-9]* lld ld.lld llvm-ar llvm-ranlib llvm-nm \
+            llvm-tblgen clang-tblgen elf2aout elf2obj ../../pack/bin/
+          cp -r ../lib/clang ../../pack/lib/
+          cd ../../pack
+          strip bin/clang-[0-9]* bin/lld bin/llvm-ar bin/llvm-nm bin/*-tblgen
+          tar cf ../host.tar .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host
+          path: host.tar
+          retention-days: 3
+
+  # clang for 9front, its libraries, and the package
+  package:
+    needs: host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - *checkout
+      - *tools
+      - uses: actions/download-artifact@v8
+        with:
+          name: host
+      - uses: actions/cache@v6
+        with:
+          path: ccache
+          key: plan9-package-${{ github.sha }}
+          restore-keys: plan9-package-
+      # the tree to build with is the one the test runs on
+      - name: 9front
+        run: |
+          docker create --name p9vm ghcr.io/yrk-lab/p9vm:9front
+          docker export p9vm | tar x --no-same-owner 9
+          docker rm p9vm
+          chmod -R u+w 9
+          git init -q cxx9
+          cd cxx9
+          git fetch -q --depth 1 https://github.com/yrk-lab/cxx9 \
+            "$(cat ../llvm-project/plan9/cxx/cxx9rev)"
+          git checkout -q FETCH_HEAD
+      - name: package
+        run: |
+          mkdir -p host
+          tar xf host.tar -C host
+          PATH=$PATH:/usr/lib/plan9/bin cxx9=$PWD/cxx9 \
+            llvm-project/plan9/package.sh 9 host/bin build
+          ccache -s
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: build/clang-*.tgz
+
+  test:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: ghcr.io/yrk-lab/p9vm:9front
+      options: --device /dev/kvm --hostname ci
+      volumes:
+        - /home/runner/work/llvm-project/llvm-project:/vm/src
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: plan9
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: test on 9front
+        run: |
+          mem=6G cpus=4 timeout=2400 /p9vm/bin/run ci src/plan9/test/package.rc \
+            pkg=/mnt/host/src/$(ls clang-*.tgz) src=/mnt/host/src/plan9/test
+      - if: failure()
+        run: tail -n 40 /vm/out/console
+
+  release:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: plan9
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: publish
+        run: |
+          release=$(cat plan9/release)
+          tag=plan9-$release
+          if gh release view "$tag" >/dev/null 2>&1
+          then
+            echo "$tag is published already"
+            exit
+          fi
+          f=clang-$release-9front-amd64.tgz
+          sum=$(sha256sum "$f" | cut -d ' ' -f 1)
+          cat >source <<EOF
+          tgz https://github.com/$GH_REPO/releases/download/$tag/$f sha256=$sum
+          release $release
+          EOF
+          gh release create "$tag" --target "$GITHUB_SHA" \
+            --title "clang $release for 9front" --notes-file plan9/release.md \
+            "$f" source

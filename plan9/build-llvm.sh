@@ -7,7 +7,7 @@
 # root: the 9front tree (sysroot); bindir: the host build's bin, with
 # clang, ld.lld, llvm-ar, llvm-tblgen, clang-tblgen and elf2aout;
 # builddir: where to build.  ninja's output is a.out(6) files in
-# builddir/bin.
+# builddir/bin.  tools in the environment names other ones to build.
 #
 # No threads (LLVM_ENABLE_THREADS=OFF): APE's pthreads cannot start
 # one.  No zlib, zstd, libxml2 or terminfo.  Plugins and dynamic
@@ -62,5 +62,5 @@ cmake -G Ninja -S "$src/llvm" -B "$build" \
 	-DLLD_BUILD_TOOLS=ON
 # tools/mknative.py takes the build files and the generated code from here
 [ "$configure" != only ] || exit 0
-ninja -C "$build" ${jobs:+-j $jobs} clang lld llvm-ar llvm-ranlib llvm-nm \
-	llvm-objdump llvm-readelf
+ninja -C "$build" ${jobs:+-j $jobs} ${tools:-clang lld llvm-ar llvm-ranlib \
+	llvm-nm llvm-objdump llvm-readelf}
