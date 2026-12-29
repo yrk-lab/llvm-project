@@ -118,7 +118,7 @@ jobs:
   test:
     needs: package
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     container:
       image: ghcr.io/yrk-lab/p9vm:9front
       options: --device /dev/kvm --hostname ci
@@ -133,7 +133,7 @@ jobs:
           name: package
       - name: test on 9front
         run: |
-          mem=6G cpus=4 timeout=2400 /p9vm/bin/run ci src/plan9/test/package.rc \
+          mem=6G cpus=4 timeout=900 /p9vm/bin/run ci src/plan9/test/package.rc \
             pkg=/mnt/host/src/$(ls clang-*.tgz) src=/mnt/host/src/plan9/test
       - if: failure()
         run: tail -n 40 /vm/out/console
