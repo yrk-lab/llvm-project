@@ -204,6 +204,8 @@ private:
   uint64_t getKenCCFrameSize(const MachineFunction &MF) const;
   StackOffset getKenCCFrameIndexReference(const MachineFunction &MF, int FI,
                                           Register &FrameReg) const;
+  void emitKenCCCalleeSaves(MachineFunction &MF, MachineBasicBlock &MBB,
+                            MachineBasicBlock::iterator I, bool Restore) const;
   void emitKenCCPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const;
   void emitKenCCEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const;
 

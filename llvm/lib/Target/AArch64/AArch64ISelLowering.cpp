@@ -9171,6 +9171,10 @@ CCAssignFn *AArch64TargetLowering::CCAssignFnForCall(CallingConv::ID CC,
     if (Subtarget->isWindowsArm64EC())
       return CC_AArch64_Arm64EC_CFGuard_Check;
     return CC_AArch64_Win64_CFGuard_Check;
+  case CallingConv::ARM_AAPCS:
+    if (!Subtarget->isTargetKenCC())
+      reportFatalUsageError("unsupported calling convention");
+    [[fallthrough]];
   case CallingConv::AArch64_VectorCall:
   case CallingConv::AArch64_SVE_VectorCall:
   case CallingConv::AArch64_SME_ABI_Support_Routines_PreserveMost_From_X0:
@@ -9568,6 +9572,9 @@ SDValue AArch64TargetLowering::LowerFormalArguments(
   // varargs
   if (isVarArg) {
     if (DAG.getMachineFunction().getFrameInfo().hasVAStart()) {
+      // A va_list is 7c's there, a pointer into the arguments' slots.
+      if (Subtarget->isTargetKenCC() && CallConv == CallingConv::ARM_AAPCS)
+        reportFatalUsageError("va_start in a function that follows AAPCS");
       if ((!Subtarget->isTargetDarwin() && !Subtarget->isTargetKenCC()) ||
           IsWin64) {
         // The AAPCS variadic function ABI is identical to the non-variadic
@@ -10480,6 +10487,12 @@ AArch64TargetLowering::LowerCall(CallLoweringInfo &CLI,
     // operands are already available in the caller's incoming argument space.
     NumBytes = 0;
   }
+
+  // AAPCS puts an argument in the lowest word, where a frame of 7l's has the
+  // link register: have a frame pointer, which leaves that one alone.
+  if (Subtarget->isTargetKenCC() && CallConv == CallingConv::ARM_AAPCS &&
+      NumBytes > 0)
+    MF.getFrameInfo().setHasOpaqueSPAdjustment(true);
 
   // The lowest word is free for the frame or link register, and 7l's frames
   // have at least the first argument's slot too.

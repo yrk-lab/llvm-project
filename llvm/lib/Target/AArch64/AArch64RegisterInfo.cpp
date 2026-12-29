@@ -78,9 +78,12 @@ AArch64RegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   const bool Darwin = MF->getSubtarget<AArch64Subtarget>().isTargetDarwin();
   const bool Windows = MF->getSubtarget<AArch64Subtarget>().isTargetWindows();
 
-  // 7c saves all registers in the caller.
+  // 7c saves all registers in the caller.  A function declared pcs("aapcs")
+  // follows ARM's procedure call standard.
   if (MF->getSubtarget<AArch64Subtarget>().isTargetKenCC())
-    return CSR_AArch64_NoRegs_SaveList;
+    return F.getCallingConv() == CallingConv::ARM_AAPCS
+               ? CSR_AArch64_AAPCS_SaveList
+               : CSR_AArch64_NoRegs_SaveList;
 
   if (TLI->supportSwiftError() &&
       F.getAttributes().hasAttrSomewhere(Attribute::SwiftError)) {
@@ -276,7 +279,8 @@ AArch64RegisterInfo::getCallPreservedMask(const MachineFunction &MF,
                                           CallingConv::ID CC) const {
   bool SCS = MF.getFunction().hasFnAttribute(Attribute::ShadowCallStack);
   if (MF.getSubtarget<AArch64Subtarget>().isTargetKenCC())
-    return CSR_AArch64_NoRegs_RegMask;
+    return CC == CallingConv::ARM_AAPCS ? CSR_AArch64_AAPCS_RegMask
+                                        : CSR_AArch64_NoRegs_RegMask;
   if (CC == CallingConv::GHC)
     // This is academic because all GHC calls are (supposed to be) tail calls
     return SCS ? CSR_AArch64_NoRegs_SCS_RegMask : CSR_AArch64_NoRegs_RegMask;
