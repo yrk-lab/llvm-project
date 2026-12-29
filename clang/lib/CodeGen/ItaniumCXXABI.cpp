@@ -603,6 +603,11 @@ CodeGen::CGCXXABI *CodeGen::CreateItaniumCXXABI(CodeGenModule &CGM) {
     return new XLCXXABI(CGM);
 
   case TargetCXXABI::GenericItanium:
+    // Plan 9's linkers put functions at any byte, odd ones too, so the
+    // virtual bit of a member function pointer goes in its adjustment,
+    // as on ARM and MIPS.
+    if (CGM.getTarget().getTriple().isOSPlan9())
+      return new ItaniumCXXABI(CGM, /*UseARMMethodPtrABI=*/true);
     return new ItaniumCXXABI(CGM);
 
   case TargetCXXABI::Microsoft:

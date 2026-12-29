@@ -5861,7 +5861,10 @@ bool Sema::CheckCallingConvAttr(const ParsedAttr &Attrs, CallingConv &CC,
     CC = IsTargetDefaultMSABI ? CC_C : CC_Win64;
     break;
   case ParsedAttr::AT_SysVABI:
-    CC = IsTargetDefaultMSABI ? CC_X86_64SysV : CC_C;
+    CC = IsTargetDefaultMSABI ||
+                 Context.getTargetInfo().getTriple().isPlan9KenCC()
+             ? CC_X86_64SysV
+             : CC_C;
     break;
   case ParsedAttr::AT_Pcs: {
     StringRef StrRef;

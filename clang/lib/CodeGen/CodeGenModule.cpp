@@ -2198,6 +2198,10 @@ static bool shouldAssumeDSOLocal(const CodeGenModule &CGM,
 
   const llvm::Triple &TT = CGM.getTriple();
   const auto &CGOpts = CGM.getCodeGenOpts();
+  // Plan 9 programs are static, with no GOT: every symbol is the program's
+  if (TT.isOSPlan9())
+    return true;
+
   if (TT.isOSCygMing()) {
     // In MinGW, variables without DLLImport can still be automatically
     // imported from a DLL by the linker; don't mark variables that
@@ -4539,6 +4543,9 @@ ConstantAddress CodeGenModule::GetAddrOfTemplateParamObject(
   auto *GV = new llvm::GlobalVariable(getModule(), Init->getType(),
                                       /*isConstant=*/true, Linkage, Init, Name);
   setGVProperties(GV, TPO);
+  // The type's own alignment: without one, LLVM aligns a large global to
+  // 16, which some linkers (Plan 9's) do not give.
+  GV->setAlignment(Alignment.getAsAlign());
   if (supportsCOMDAT() && Linkage == llvm::GlobalValue::LinkOnceODRLinkage)
     GV->setComdat(TheModule.getOrInsertComdat(GV->getName()));
   Emitter.finalize(GV);

@@ -75,7 +75,9 @@ for f in $(list CXXCLANG) callmain; do
 		-c "$cxx9/clang/$f.c" -o "$build/clang/$f.$O"
 done
 $cc -isystem "$inc/c" -c "$src/compiler-rt/lib/builtins/emutls.c" -o "$build/rt/emutls.$O"
-for f in udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
+# 16-byte atomics (std::atomic of two words) under a lock
+$cc -isystem "$inc/c" -c "$src/compiler-rt/lib/builtins/atomic.c" -o "$build/rt/atomic.$O"
+for f in udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf clzti2 ctzti2 \
 	floatuntidf floatuntisf fixdfti fixunsdfti fixsfti fixunssfti; do
 	$cc -c "$src/compiler-rt/lib/builtins/$f.c" -o "$build/rt/$f.$O"
 done

@@ -16,6 +16,7 @@
 #include "clang/AST/Expr.h"
 #include "clang/AST/RecordLayout.h"
 #include "clang/AST/VTableBuilder.h"
+#include "clang/Basic/SourceManager.h"
 #include "clang/Basic/TargetInfo.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/MathExtras.h"
@@ -1305,12 +1306,37 @@ ItaniumRecordLayoutBuilder::LayoutBase(const BaseSubobjectInfo *Base) {
   return Offset;
 }
 
-/// Whether D is laid out as Plan 9's C compiler does it. In C++ that is what
-/// extern "C" is for; everything else has the layout that C++ code expects.
+/// Whether File has a line "#pragma lib" or "#pragma src": a header of
+/// Plan 9's libraries, whose code 6c compiled.
+static bool isPlan9LibraryHeader(StringRef File) {
+  for (size_t I = File.find("#pragma"); I != StringRef::npos;
+       I = File.find("#pragma", I + 1)) {
+    if (I != 0 && File[I - 1] != '\n')
+      continue;
+    StringRef Rest = File.substr(I + 7);
+    size_t N = Rest.find_first_not_of(" \t");
+    if (N == 0 || N == StringRef::npos)
+      continue;
+    Rest = Rest.substr(N);
+    if ((Rest.starts_with("lib") || Rest.starts_with("src")) &&
+        Rest.size() > 3 && (Rest[3] == ' ' || Rest[3] == '\t'))
+      return true;
+  }
+  return false;
+}
+
+/// Whether D is laid out as Plan 9's C compiler does it: the records of
+/// Plan 9's library headers, which code 6c compiled shares, and in C++ only
+/// those that are extern "C".  Everything else has the usual layout.
 static bool isKenCCRecord(const ASTContext &Context, const Decl *D) {
-  return Context.getTargetInfo().getTriple().isPlan9KenCC() &&
-         (!Context.getLangOpts().CPlusPlus ||
-          D->getDeclContext()->isExternCContext());
+  if (!Context.getTargetInfo().getTriple().isPlan9KenCC() ||
+      (Context.getLangOpts().CPlusPlus &&
+       !D->getDeclContext()->isExternCContext()))
+    return false;
+  const SourceManager &SM = Context.getSourceManager();
+  FileID FID = SM.getFileID(SM.getExpansionLoc(D->getLocation()));
+  std::optional<StringRef> File = SM.getBufferDataOrNone(FID);
+  return File && isPlan9LibraryHeader(*File);
 }
 
 void ItaniumRecordLayoutBuilder::InitializeLayout(const Decl *D) {

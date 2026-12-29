@@ -787,6 +787,8 @@ public:
     case CC_PreserveNone:
     case CC_X86RegCall:
       return CCCR_OK;
+    case CC_X86_64SysV: // the default is 6c's convention
+      return getTriple().isPlan9KenCC() ? CCCR_OK : CCCR_Warning;
     case CC_DeviceKernel:
       return IsOpenCL ? CCCR_OK : CCCR_Warning;
     default:

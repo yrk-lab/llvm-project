@@ -66,8 +66,11 @@ enum {
 	R_X86_64_64 = 1,
 	R_X86_64_PC32 = 2,
 	R_X86_64_PLT32 = 4,
+	R_X86_64_GOTPCREL = 9,
 	R_X86_64_32 = 10,
 	R_X86_64_32S = 11,
+	R_X86_64_GOTPCRELX = 41,
+	R_X86_64_REX_GOTPCRELX = 42,
 
 	R_AARCH64_ABS64 = 257,
 	R_AARCH64_ABS32 = 258,
@@ -167,6 +170,7 @@ typedef struct Line Line;
 typedef struct File File;
 typedef struct Addr Addr;
 typedef struct Far Far;
+typedef struct Cut Cut;
 
 struct Name {
 	char	*name;
@@ -189,6 +193,15 @@ struct Sect {
 	int	nrel;
 	Line	*line;		/* by offset */
 	int	nline;
+	Cut	*cut;		/* names inside code */
+	int	ncut;
+};
+
+/* a name inside a section of code: a TEXT of its own from off on */
+struct Cut {
+	u64	off;
+	Name	*sym;
+	int	weak;
 };
 
 struct Line {
@@ -613,6 +626,20 @@ initname(Sect *s, int i)
 	return n;
 }
 
+static void
+addcut(Sect *s, Sym *y)
+{
+	Cut *c;
+
+	s->cut = realloc(s->cut, (s->ncut+1) * sizeof *s->cut);
+	if(s->cut == NULL)
+		fatal("out of memory");
+	c = &s->cut[s->ncut++];
+	c->off = y->value;
+	c->sym = mkname(y->name, 0);
+	c->weak = y->bind == STB_WEAK;
+}
+
 /* name the sections after the symbols they hold, and check both */
 static void
 names(void)
@@ -647,7 +674,10 @@ names(void)
 				/* the global name wins; uses go by section */
 				s->sym = mkname(y->name, 0);
 				s->weak = y->bind == STB_WEAK;
-			}else
+			}else if(!arm64 && (s->flags & SHF_EXECINSTR) != 0
+			&& y->value > 0 && y->value <= s->size)
+				addcut(s, y);
+			else
 				error(y->name, "a second name, or one inside "
 					"a function or variable");
 		}
@@ -683,6 +713,9 @@ target(Rel *r, s64 *off, char *where)
 
 	y = &syms[r->sym];
 	*off = r->add;
+	/* 6l has no weak references: one left undefined is to nothing, 0 */
+	if(y->shndx == 0 && y->bind == STB_WEAK)
+		return NULL;
 	if(y->sym != NULL)
 		return y->sym;
 	if(y->shndx == 0 || y->shndx >= (u32)nsect
@@ -771,8 +804,81 @@ adjsp(uchar *p, u64 n, int op, u64 *v)
 	return 0;
 }
 
+/*
+ * A piece of a section that has names inside makes no frame, and one
+ * that runs on into the next piece has no RET of its own.
+ */
+static void text6(Sect*, int, int);
+
+static int
+cutcmp(const void *a, const void *b)
+{
+	const Cut *x, *y;
+
+	x = a;
+	y = b;
+	return x->off < y->off ? -1 : x->off > y->off;
+}
+
+/*
+ * A section of code with names inside, as the assembly of an
+ * interpreter has, goes out as one TEXT for each name, in order: 6l
+ * lays them out one after the other, so the code between them and the
+ * references by section and offset stay as they are.
+ */
 static void
-text6(Sect *s)
+pieces(Sect *s)
+{
+	Sect t;
+	Rel *r;
+	Line *l;
+	u64 start, end;
+	int i, j, k, n;
+
+	qsort(s->cut, s->ncut, sizeof *s->cut, cutcmp);
+	r = emalloc((s->nrel+1) * sizeof *r);
+	l = emalloc((s->nline+1) * sizeof *l);
+	j = 0;
+	k = 0;
+	for(i = 0; i <= s->ncut; i++){
+		start = i == 0 ? 0 : s->cut[i-1].off;
+		end = i == s->ncut ? s->size : s->cut[i].off;
+		if(i > 0 && start == (i > 1 ? s->cut[i-2].off : 0)){
+			error(s->cut[i-1].sym->name, "a second name");
+			break;
+		}
+		t = *s;
+		t.off = s->off + start;
+		t.size = end - start;
+		if(i > 0){
+			t.sym = s->cut[i-1].sym;
+			t.weak = s->cut[i-1].weak;
+		}
+		for(n = 0; j < s->nrel && s->rel[j].off < end; j++, n++){
+			r[n] = s->rel[j];
+			r[n].off -= start;
+		}
+		t.rel = r;
+		t.nrel = n;
+		n = 0;
+		if(k > 0 && (k == s->nline || s->line[k].off > start)){
+			l[n] = s->line[k-1];	/* the line in force at start */
+			l[n++].off = 0;
+		}
+		for(; k < s->nline && s->line[k].off < end; k++, n++){
+			l[n] = s->line[k];
+			l[n].off -= start;
+		}
+		t.line = l;
+		t.nline = n;
+		text6(&t, 1, i < s->ncut);
+	}
+	free(r);
+	free(l);
+}
+
+static void
+text6(Sect *s, int piece, int fall)
 {
 	uchar *p;
 	u64 pc, end, frame, v;
@@ -782,6 +888,10 @@ text6(Sect *s)
 	Name *n;
 	int i;
 
+	if(s->size == 0 && piece){
+		prog(ATEXT, mem(s->sym, 0, NOPROF), con(0));
+		return;
+	}
 	if(s->size == 0){
 		prog(ATEXT, mem(s->sym, 0, NOPROF | (s->weak ? DUPOK : 0)), con(0));
 		prog(ABYTE, con(0x0f), none());	/* UD2 */
@@ -794,7 +904,7 @@ text6(Sect *s)
 	 * the same instruction, and debuggers learn the size.
 	 */
 	frame = 0;
-	pc = adjsp(p, s->size, 0xec, &frame);
+	pc = piece ? 0 : adjsp(p, s->size, 0xec, &frame);
 	if(frame%8 != 0){
 		frame = 0;
 		pc = 0;
@@ -823,6 +933,24 @@ text6(Sect *s)
 			prog(ACALL, none(), mem(n, 0, 0));
 			pc = r->off+4;
 			break;
+		case R_X86_64_GOTPCREL:
+		case R_X86_64_GOTPCRELX:
+		case R_X86_64_REX_GOTPCRELX:
+			/*
+			 * clang makes sym@GOTPCREL(%rip) an absolute address:
+			 * MOVQ that, R becomes LEAQ sym, R.
+			 */
+			if(r->off < pc+3 || p[r->off-3] != 0x8b
+			|| (p[r->off-2] & 0xc7) != 0x04 || p[r->off-1] != 0x25){
+				error(s->sym->name, "a GOT address other than a load");
+				return;
+			}
+			raw(s, pc, r->off-3);
+			prog(ABYTE, con(0x8d), none());
+			bytes(p+r->off-2, 2);
+			prog(ALONG, addrof(n, off), none());
+			pc = r->off+4;
+			break;
 		case R_X86_64_32:
 		case R_X86_64_32S:
 			raw(s, pc, r->off);
@@ -844,6 +972,10 @@ text6(Sect *s)
 	 * TEXT.  It is the function's own if it ends in one.
 	 */
 	end = s->size;
+	if(fall){
+		raw(s, pc, end);
+		return;
+	}
 	if(end > pc && p[end-1] == 0xc3){
 		if(frame == 0)
 			end--;
@@ -1085,8 +1217,10 @@ text7(Sect *s)
 		w = get(s->off+pc, 4);
 		if(r < e && r->off == pc){
 			n = target(r, &off, s->sym->name);
-			if(n == NULL)
+			if(n == NULL){
+				error(s->sym->name, "relocation against nothing");
 				return;
+			}
 			if(r->type == R_AARCH64_CALL26 && off == 0)
 				prog(ABL, none(), mem(n, 0, 0));
 			else if(r->type == R_AARCH64_ADR_PREL_LO21 && far != NULL){
@@ -1521,8 +1655,10 @@ main(int argc, char **argv)
 			data(s);
 		else if(arm64)
 			text7(s);
+		else if(s->ncut > 0)
+			pieces(s);
 		else
-			text6(s);
+			text6(s, 0, 0);
 	}
 	for(i = 1; i < nsym; i++){
 		y = &syms[i];
