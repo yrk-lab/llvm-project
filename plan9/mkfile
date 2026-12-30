@@ -9,14 +9,17 @@ MKSHELL=rc
 # elsewhere (tools/mknative.py).
 
 ROOT=
-# cxx9, the C library under libc++ (cxx/cxx9rev is the revision)
-CXX9=$home/src/cxx9
+# cxx9, the C library under libc++ (cxx/cxx9rev is the revision): the
+# source bundle has it
+CXX9=`{cd ../cxx9 >[2]/dev/null && pwd || echo $home/src/cxx9}
 CC=clang
 AR=llvm-ar
 N=native/$objtype
 LIB=$ROOT/$objtype/lib/clang
 INC=$ROOT/sys/include/clang
-STEPS=tools ape cxx kencc llvm
+STEPS=tools ape cxx kencc llvm doc
+# what to make kencc's library for
+KENCC=amd64 arm64
 
 all:V:
 	for(i in $STEPS) mk $MKFLAGS $i || exit $i
@@ -43,7 +46,8 @@ cxx:V:
 # libc++ for objects that mix with those of 6c or 7c
 kencc:V:
 	cd cxx
-	mk 'ROOT='$"ROOT 'CXX9='$CXX9 'CC='$"CC 'AR='$"AR install
+	for(objtype in $KENCC)
+		mk 'ROOT='$"ROOT 'CXX9='$CXX9 'CC='$"CC 'AR='$"AR install || exit $objtype
 
 llvm:V:
 	@{cd $N/llvm && mk all} || exit build
@@ -58,7 +62,19 @@ llvm:V:
 		cp $N/llvm/bin/$i $B/$d && chmod +x $B/$d
 	}
 
+doc:V:
+	mkdir -p $LIB
+	cp man/clang $"ROOT/sys/man/1/clang
+	{
+		cat ../LICENSE.TXT
+		echo
+		echo 'libap.a and the headers in ape are from 9front, whose license is:'
+		echo
+		cat /lib/legal/mit
+	} >$LIB/LICENSE
+
 clean:V:
+	rm -rf native/arm64
 	for(i in cxx kencc llvm){
 		@{cd $N/$i
 		rm -rf bin lib/*.a $objtype

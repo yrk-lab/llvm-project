@@ -53,14 +53,4 @@ cp "$src/plan9/man/clang" "$root/sys/man/1/"
 	cat "$root/lib/legal/mit"
 } >"$lib/LICENSE"
 
-# what is ours in the tree
-tar -C "$root" --sort=name --mtime=@"$(git -C "$src" log -1 --format=%ct)" \
-	--owner=sys:3 --group=sys:3 --mode=u=rwX,g=rwX,o=rX --format=ustar -c \
-	amd64/bin/clang amd64/bin/ld.lld amd64/bin/llvm-ar \
-	amd64/bin/elf2aout amd64/bin/elf2obj \
-	rc/bin/clang++ rc/bin/c++l \
-	sys/man/1/clang sys/include/clang \
-	amd64/include/clang amd64/lib/clang \
-	arm64/include/clang arm64/lib/clang |
-	gzip -9n >"$build/clang-$release-9front-amd64.tgz"
-ls -l "$build/clang-$release-9front-amd64.tgz"
+date=$(git -C "$src" log -1 --format=%ct) "$src/plan9/pack.sh" "$root" "$build"

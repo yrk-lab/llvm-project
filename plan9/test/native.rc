@@ -1,0 +1,15 @@
+#!/bin/rc
+# Build clang on 9front from the source bundle (source.sh), as p9vm runs
+# it, with dir=/bundle/plan9, and leave the system with only what this
+# installs, for pack.sh.
+rfork en
+NPROC=`{wc -l </dev/sysstat}
+cd $dir || exit dir
+date
+mk all || exit all
+# again, without what an older clang had
+rm -rf /^(sys/include amd64/include amd64/lib arm64/include arm64/lib)^/clang
+mk 'STEPS=ape cxx kencc llvm doc' all || exit install
+rm -f /amd64/bin/*.old
+date
+exit ''

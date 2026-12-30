@@ -106,6 +106,7 @@ scanf convert the format and use the byte functions.
     cxx/           its C++ library
     native/        what cmake and Python make elsewhere, for Plan 9
     tools/         the scripts that make native/
+    source.sh      makes the source bundle
     mkfile         builds and installs all of it on Plan 9
     lib/           linker scripts, one per architecture
     man/           clang(1)
@@ -149,20 +150,30 @@ all the rest, into one file laid out from /:
     cxx9=$HOME/cxx9 plan9/package.sh $root host/bin build
 
 GitHub does both for each change of this branch
-(.github/workflows/plan9-package.yml) and runs test/package.rc with the
-result on 9front.  Every change to plan9/release, such as 23.1.7-1 to
-23.1.7-2, publishes the package as a release of that name.  The release
-has a file named source, for dist/replica/index/clang in 9front: the
-package's address and SHA-256.
+(.github/workflows/plan9-package.yml), and also builds it on 9front:
+the last release's clang builds the source bundle (test/native.rc), and
+pack.sh makes the package of what that installs.  test/package.rc tests
+both packages on 9front, the system of its branch next.  A note on the
+run says whether the two are identical.
+
+Every change to plan9/release, such as 23.1.7-1 to 23.1.7-2, makes a
+release, if all of that is well: the package built on 9front and the
+source bundle.  It has a file named source too, for
+dist/replica/index/clang in 9front: the package's address and SHA-256.
 
 There is one package, for amd64, as clang runs only there.  It has the
 libraries for arm64 programs too.
 
 ### On Plan 9
 
-A checkout builds with mk alone, on amd64:
+The source bundle of a release, clang-RELEASE-src.tgz, builds with mk
+alone, on amd64:
 
-    cd plan9; NPROC=4 mk all
+    gunzip <clang-*-src.tgz | tar x
+    cd clang-*/plan9; NPROC=4 mk all
+
+So does a checkout, with one of cxx9 at the revision in cxx/cxx9rev as
+$home/src/cxx9, or where CXX9= says.
 
 It takes a clang to compile C++, as 6c doesn't: the first one comes from
 a cross build, as /$objtype/bin/clang, ld.lld and llvm-ar, with the
@@ -175,8 +186,9 @@ next one needs (ROOT=/dir installs elsewhere):
     tools    elf2aout and elf2obj
     ape      libap.a and APE's headers
     cxx      libc++ over APE
-    kencc    libc++ for programs that mix with 6c's objects
+    kencc    libc++ for programs that mix with 6c's or 7c's objects
     llvm     clang, ld.lld and llvm-ar
+    doc      clang(1) and the license
 
 In a virtual machine with 4 processors the first four took 6 minutes
 and llvm, with NPROC=3, five and a half hours.  The build adds 1.2 GB to
@@ -188,9 +200,8 @@ less ("Insufficient physical memory"): lower NPROC, or have the kernel
 keep less for itself, as with *kernelpercent=15 in plan9.ini on a
 machine of 2.7 GB.  mk goes on where it stopped.
 
-The directories of the checkout that this reads are llvm, clang, lld,
-cmake, third-party, libc, libcxx, libcxxabi, libunwind, compiler-rt,
-runtimes and plan9, without their tests.
+plan9/source.sh makes the bundle, on Linux, and has the list of
+directories that this reads.
 
 Plan 9 has no cmake, ninja or Python, so native/$objtype holds their
 output: the mkfiles, made from cmake's build.ninja, and the files that
