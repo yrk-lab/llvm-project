@@ -15,7 +15,7 @@ address and SHA-256 for the catalogue.
     cd clang-*/plan9 && NPROC=4 mk all
 
 That takes an installed clang, about 2 GB of memory for programs, and
-hours. plan9/README.md in it says more.
+one to six hours. plan9/README.md in it says more.
 
 `clang-*-linux-amd64.tar.xz` is the same clang for Linux (Ubuntu 24.04),
 with ld.lld, llvm-ar, elf2aout and elf2obj, to build for 9front there.

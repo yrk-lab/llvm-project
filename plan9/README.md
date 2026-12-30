@@ -190,9 +190,9 @@ next one needs (ROOT=/dir installs elsewhere):
     llvm     clang, ld.lld and llvm-ar
     doc      clang(1) and the license
 
-In a virtual machine with 4 processors the first four took 6 minutes
-and llvm, with NPROC=3, five and a half hours.  The build adds 1.2 GB to
-the checkout.  The clang, ld.lld and llvm-ar that were there are kept as
+In a virtual machine with 4 processors all of it takes about 80 minutes
+with KVM; with NPROC=3 and without KVM, llvm took five and a half hours.
+The build adds 1.2 GB to the checkout.  The clang, ld.lld and llvm-ar that were there are kept as
 *.old.
 
 Three clangs at once need about 2 GB for programs, and run out with
