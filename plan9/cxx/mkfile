@@ -18,7 +18,8 @@ BUILTINS=../../compiler-rt/lib/builtins
 O=`{grep '^O=' /$objtype/mkfile | sed 's/O=//'}
 ARCH=`{echo $objtype | sed 's/amd64/x86_64/; s/arm64/aarch64/'}
 C=$CC --target=$ARCH-unknown-plan9-kencc -O2 -c
-INT128=udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
+# with a lock for std::atomic of two words
+INT128=atomic clzti2 ctzti2 udivti3 umodti3 udivmodti4 divti3 modti3 floattidf floattisf \
 	floatuntidf floatuntisf fixdfti fixunsdfti fixsfti fixunssfti
 <$CXX9/files.mk
 CXXCLANGO=`{if(~ $objtype arm64) echo $CXXCLANGarm64}
@@ -37,7 +38,13 @@ headers:V:
 	dircp $CXX9/clang/include $INC/c
 	cp ../kencc/include/u.h $"ROOT/sys/include/clang/kencc/
 
-libcxx:V:
+# what cmake makes for arm64 is the same but for the target
+../native/arm64/kencc/mkfile: ../native/amd64/kencc/mkfile
+	mkdir -p ../native/arm64/kencc/include
+	dircp ../native/amd64/kencc/include ../native/arm64/kencc/include
+	sed 's/x86_64-unknown/aarch64-unknown/g' $prereq >$target
+
+libcxx:V: $N/mkfile
 	@{cd $N && mk all} || exit build
 	mkdir -p $INC/v1 $"ROOT/$objtype/include/clang/kencc-c++/v1
 	dircp $N/include/c++/v1 $INC/v1
@@ -59,5 +66,7 @@ obj/$objtype/emutls.$O: $BUILTINS/emutls.c
 	$C -isystem $INC/c -o $target $BUILTINS/emutls.c
 obj/$objtype/%.$O: $CXX9/rt/%.c
 	$C -Wno-c23-extensions -o $target $prereq
+obj/$objtype/atomic.$O: $BUILTINS/atomic.c
+	$C -isystem $INC/c -o $target $BUILTINS/atomic.c
 obj/$objtype/%.$O: $BUILTINS/%.c
 	$C -o $target $BUILTINS/$stem.c

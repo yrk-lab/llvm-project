@@ -1,8 +1,14 @@
-# clang for Plan 9: cross build it, make its package (plan9/package.sh)
-# and test that on 9front, for each change of the branch plan9 or a pull
-# request to it.  On the branch, when plan9/release names a release that
-# is not there yet, publish the package as that release, with the lines
-# for its entry in 9front's catalogue, dist(1).
+# clang for Plan 9, for each change of the branch plan9 or a pull request
+# to it, built twice and each package tested on 9front:
+#
+#	cross	on Linux (plan9/package.sh)
+#	native	on 9front, from the source bundle (plan9/source.sh), by the
+#		clang in p9vm's image, the last release
+#
+# On the branch, when plan9/release names a release that is not there yet
+# and both are well, publish the native package and the source bundle as
+# that release, with the lines for its entry in 9front's catalogue,
+# dist(1), and the clang for Linux that cross builds.
 name: plan9 package
 on:
   push:
@@ -75,10 +81,13 @@ jobs:
       # the tree to build with is the one the test runs on
       - name: 9front
         run: |
-          docker create --name p9vm ghcr.io/yrk-lab/p9vm:9front
+          docker create --name p9vm ghcr.io/yrk-lab/p9vm:next
           docker export p9vm | tar x --no-same-owner 9
           docker rm p9vm
           chmod -R u+w 9
+      - &cxx9
+        name: cxx9
+        run: |
           git init -q cxx9
           cd cxx9
           git fetch -q --depth 1 https://github.com/yrk-lab/cxx9 \
@@ -101,27 +110,110 @@ jobs:
     needs: package
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    container:
-      image: ghcr.io/yrk-lab/p9vm:9front
+    container: &next
+      image: ghcr.io/yrk-lab/p9vm:next
       options: --device /dev/kvm --hostname ci
       volumes:
         - /home/runner/work/llvm-project/llvm-project:/vm/src
     steps:
-      - uses: actions/checkout@v7
+      - &sparse
+        uses: actions/checkout@v7
         with:
           sparse-checkout: plan9
       - uses: actions/download-artifact@v8
         with:
           name: package
-      - name: test on 9front
+      - &runtest
+        name: test on 9front
         run: |
           mem=6G cpus=4 timeout=900 /p9vm/bin/run ci src/plan9/test/package.rc \
             pkg=/mnt/host/src/$(ls clang-*.tgz) src=/mnt/host/src/plan9/test
       - if: failure()
         run: tail -n 40 /vm/out/console
 
+  # the source bundle
+  source:
+    if: github.repository == 'yrk-lab/llvm-project'
+    runs-on: ubuntu-24.04
+    steps:
+      - *checkout
+      - *cxx9
+      - run: cxx9=$PWD/cxx9 llvm-project/plan9/source.sh .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source
+          path: clang-*-src.tgz
+
+  # on 9front, all of it from the bundle
+  native:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    container:
+      image: ghcr.io/yrk-lab/p9vm:next-clang
+      options: --device /dev/kvm --hostname ci
+      volumes:
+        - /home/runner/work/llvm-project/llvm-project:/vm/src
+    steps:
+      - &getsource
+        uses: actions/download-artifact@v8
+        with:
+          name: source
+      - name: build on 9front
+        run: |
+          apk add -q tar
+          tar xzf clang-*-src.tgz
+          dir=$(echo clang-*/plan9)
+          mem=12G cpus=4 timeout=20000 /p9vm/bin/run ci "src/$dir/test/native.rc" \
+            "dir=/mnt/host/src/$dir"
+          date=$(stat -c %Y "$dir/release") "$dir/pack.sh" /9 .
+      - &console
+        if: failure()
+        run: tail -n 40 /vm/out/console
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native
+          path: clang-*-9front-amd64.tgz
+
+  testnative:
+    needs: native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: *next
+    steps:
+      - *sparse
+      - uses: actions/download-artifact@v8
+        with:
+          name: native
+      - *runtest
+      - *console
+
+  # only a note on the run: a changed compiler makes the two differ, as the
+  # last release's clang built the native one
+  compare:
+    needs: [package, native]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{package,native}'
+      - run: |
+          for i in package native
+          do
+            mkdir "$i/root"
+            tar xzf "$i"/clang-*.tgz -C "$i/root"
+          done
+          if diff -rq package/root native/root >diff
+          then
+            echo "::notice title=Packages::the native and the cross built one are identical"
+          else
+            cat diff
+            echo "::notice title=Packages::$(wc -l <diff) files differ between the native and the cross built one"
+            { echo "Native and cross built, these differ:"; echo; sed 's/^/    /' diff; } >>"$GITHUB_STEP_SUMMARY"
+          fi
+
   release:
-    needs: test
+    needs: [test, testnative]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -130,12 +222,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: plan9
+      - *sparse
       - uses: actions/download-artifact@v8
         with:
-          name: package
+          name: native
+      - *getsource
+      - uses: actions/download-artifact@v8
+        with:
+          name: host
       - name: publish
         run: |
           release=$(cat plan9/release)
@@ -151,6 +245,7 @@ jobs:
           tgz https://github.com/$GH_REPO/releases/download/$tag/$f sha256=$sum
           release $release
           EOF
+          xz -T0 <host.tar >"clang-$release-linux-amd64.tar.xz"
           gh release create "$tag" --target "$GITHUB_SHA" \
             --title "clang $release for 9front" --notes-file plan9/release.md \
-            "$f" source
+            "$f" clang-$release-src.tgz clang-$release-linux-amd64.tar.xz source
