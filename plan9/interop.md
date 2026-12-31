@@ -41,7 +41,11 @@ The system's headers and libc, and Plan 9 C: the driver passes
 - hex escapes that end when the character is full: "\x7fELF".
 
 Structs are laid out as 6c does it, including bit-fields and
-#pragma pack.  #pragma lib works.
+#pragma pack, when their header has a #pragma lib or #pragma src line of
+its own, as the system's have.  Those of any other file, C's too, have
+the usual layout: 6c rounds every struct's size up to 8 bytes and puts a
+struct member on 8.  So each header of a library that 6c compiles needs
+the line, not only the one that includes the others.
 
 
 ## What differs from 6c
@@ -265,10 +269,9 @@ How C++ code sees the system:
 - In extern "C" blocks and the system's headers, a struct may have unnamed
   members, as libbio's Biobuf does, and a pointer to it passes for one to
   such a member.  They have to be written with a typedef's name.
-- Structs in extern "C" blocks and the system's headers have 6c's layout.
-  Others have the one C++ code expects: 6c rounds every struct's size up to
-  8 bytes, and libc++ relies on smaller ones.  So a struct shared with C
-  has to be in the extern "C" block.
+- 6c's layout is for structs that are extern "C" and in a header with
+  #pragma lib or #pragma src, as above.  Others have the one C++ code
+  expects: libc++ relies on sizes that 6c would round up.
 
 An alignment of more than 8 bytes is cut to 8, with a warning, as 6l gives
 no more.  Inline functions and templates are DUPOK symbols, of which 6l
